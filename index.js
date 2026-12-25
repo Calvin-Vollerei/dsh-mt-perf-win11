@@ -8,7 +8,7 @@
 // a bounded live-session fast path that only clones the requested window.
 //
 // In addition it builds a small hybrid-core-aware worker pool (E-core-count background
-// workers on Intel 12th-gen + Windows 11) to scan and warm large cold session logs off
+// workers on Intel 12th Gen and newer CPUs + Windows 11) to scan and warm large cold session logs off
 // the main thread, and exposes a settings page for toggles + live measurements.
 
 import { performance } from 'node:perf_hooks';

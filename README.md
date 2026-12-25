@@ -1,8 +1,8 @@
 # dsh-mt-perf-win11
 
-面向 **Windows 11 + Intel 12 代酷睿混合架构（P-core / E-core）** 的 DeepSeek Harness 性能插件（`1.0.0`，Host + Client 双端）。
+面向 **Windows 11 + Intel 第 12 代及以后 CPU（含 P-core / E-core 混合架构检测）** 的 DeepSeek Harness 性能插件（`1.0.0`，Host + Client 双端）。
 
-目标实例：DSH `0.4.0-alpha.1`，Host Node `24.22.3`，Windows `10.0.22631`，CPU `12th Gen Intel(R) Core(TM) i5-12500H`（WMI：12 物理核 / 16 逻辑线程 → **4 P + 8 E**）。
+目标环境：DSH `0.4.0-alpha.1`，Host Node `24.22.3`，Windows 11（`10.0.22631`）；支持 **Intel 第 12 代及以后 CPU**，混合架构下按 WMI 返回的物理/逻辑核计算 P/E 拓扑。
 
 ## 1. 全网调研结论
 
@@ -47,10 +47,10 @@ DSH /api/present.open（交付卡片点击等）
 - 支持 `before/after` 上限 `readWindowMax`（默认 50，与 DSH `SESSION_QUERY_READ_WINDOW_MAX` 一致）。
 - 插件卸载/禁用时恢复原 `readEvent` 与符号标记。
 
-### 3.2 12 代酷睿 P/E 核感知的后台 worker 池
+### 3.2 Intel 第 12 代及以后 P/E 核感知的后台 worker 池
 
 - 先同步启发式 `detectTopologySync()`；随后异步执行 Windows CIM/WMI（`Get-CimInstance Win32_Processor`）拿权威物理核/逻辑核数并覆盖。
-- 12 代混合架构仅 P-core 带超线程：`P = logical − physical`，`E = physical − P`。本机 i5-12500H：`16 − 12 = 4 P`，`12 − 4 = 8 E`。
+- Intel 第 12 代及以后混合架构中 P-core 带超线程：`P = logical − physical`，`E = physical − P`；最终以 WMI 返回的拓扑为准，不绑定具体 CPU 型号。
 - 后台 worker 上限 = `min(maxBackgroundWorkers=4, 最高 16, E 核数)`（有 E 核时用 E 核数；非混合架构 `max(1, logical-2)`）。
 - 懒创建 `worker_threads` 池：按需 spawn、任务队列、`idleMs=30000` 空闲退出、120 s 任务超时、worker 崩溃回退。
 - 任务类型（全部重型工作在 worker 内）：
@@ -147,9 +147,9 @@ plugin_manager({ action: "install_bundle", target: "<abs path>/deliverables/dsh-
 ### 5.2 本机运行实测（2026-12-25）
 
 - **插件在线**：Host PID `64268`，`status.json` 中 `plugin=dsh-mt-perf-win11`、`version=1.0.0`、`uptimeSec` 正常增长。
-- **拓扑（WMI 权威）**：`model=12th Gen Intel(R) Core(TM) i5-12500H`，`logicalCores=16`，`physicalCores=12`，`pCores=4`，`eCores=8`，`isHybrid=true`，`source="wmi"`，`topologyRefined=true`。
+- **拓扑（WMI 权威）**：支持 Intel 第 12 代及以后 CPU；WMI 返回物理/逻辑核后计算 `pCores/eCores/isHybrid`，`source="wmi"`、`topologyRefined=true`，不预设具体 CPU 型号。
 - **worker 池首轮预热**：扫描 `286` 个会话文件，筛出 `9` 个大会话日志（共 `143,760,919` 字节 ≈ 137.1 MiB），9/9 完成、0 失败，warmup `elapsedMs=313`；池 `spawned=4, completed=10, failed=0, timedOut=0, threadIds=[6,7,9,8]`，`maxMs=215`。空闲 30 s 后 4 个 worker 自动退出（`terminatedIdle=4`）。
-- **离线单测**：`node --test test/` → **33 passed / 0 failed**（17 项在 `adaptive-scheduler.test.mjs`），覆盖 12 代 12C/16T→4P+8E、14C/20T 与 24C 混合推广、非 SMT、WMI 真机查询、readEvent 窗口结果 JSON 与官方 stock 完全等价、缺失事件错误码、snapshot 追加失效、worker 并行与任务错误处理、scan/warm；以及自适应流调度的压力策略、同流/跨流 barrier、无丢帧保序、队列上限、LoAF 反馈、隐藏/卸载恢复。
+- **离线单测**：`node --test test/` → **33 passed / 0 failed**（17 项在 `adaptive-scheduler.test.mjs`），覆盖通用混合拓扑公式（以合成物理/逻辑核夹具校验 P/E 推导，不绑定具体 CPU 型号）、非 SMT、WMI 真机查询、readEvent 窗口结果 JSON 与官方 stock 完全等价、缺失事件错误码、snapshot 追加失效、worker 并行与任务错误处理、scan/warm；以及自适应流调度的压力策略、同流/跨流 barrier、无丢帧保序、队列上限、LoAF 反馈、隐藏/卸载恢复。
 - **离线合成基准**：`node test/bench-fast-read.mjs 20000 2000 3`（20k 事件、约 38.1 MiB）→ stock `avg 65.18 ms`，fast `avg 0.04 ms`（0.03–0.05 ms），约 **1675.7×**；克隆事件 stock≈20001 → fast=5 + header。
 - **真机实时会话基准**（Inspector 调 `benchmarkRead`，同一请求 `{sessionId, seq:200, before:2, after:2}`）：
 

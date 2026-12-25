@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     var zh = {
       title: '多线程性能',
-      subtitle: '12 代酷睿 P/E 核感知 · Windows 11 · readEvent 窗口化快速路径',
+      subtitle: 'Intel 第 12 代及以后 CPU · Windows 11 · readEvent 窗口化快速路径',
       loading: '正在读取宿主状态…',
       hostUnavailable: '未取到宿主状态（插件可能尚未激活或已被禁用）。',
       topology: 'CPU 拓扑',
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
     };
     var en = {
       title: 'Multithread performance',
-      subtitle: '12th-gen Core P/E aware · Windows 11 · windowed readEvent fast path',
+      subtitle: 'Intel 12th Gen and newer CPUs · Windows 11 · windowed readEvent fast path',
       loading: 'Loading host status…',
       hostUnavailable: 'Host status unavailable (plugin not active or disabled).',
       topology: 'CPU topology',

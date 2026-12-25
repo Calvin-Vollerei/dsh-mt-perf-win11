@@ -10,23 +10,23 @@ import {
   describeTopology,
 } from '../lib/topology.js';
 
-test('12th-gen hybrid formula: 12 physical / 16 logical => 4 P + 8 E', () => {
-  const t = computeTopology({ model: '12th Gen Intel(R) Core(TM) i5-12500H', physicalCores: 12, logicalCores: 16, source: 'test' });
-  assert.equal(t.pCores, 4);
-  assert.equal(t.eCores, 8);
+test('Intel 12th Gen+ hybrid formula derives P and E counts from a generic fixture', () => {
+  const physical = 12;
+  const logical = 16;
+  const t = computeTopology({ model: '13th Gen Intel Core Generic Fixture', physicalCores: physical, logicalCores: logical, source: 'test' });
+  assert.equal(t.pCores, logical - physical);
+  assert.equal(t.eCores, physical - t.pCores);
   assert.equal(t.isHybrid, true);
-  assert.equal(t.logicalCores, 16);
-  assert.match(describeTopology(t), /4P\+8E \/ 16T/);
+  assert.equal(t.logicalCores, logical);
+  assert.equal(describeTopology(t), `${t.pCores}P+${t.eCores}E / ${t.logicalCores}T — ${t.model} (test)`);
 });
 
-test('hybrid formula generalizes to 14C/20T and 24T topologies', () => {
-  assert.deepEqual(
-    [(t) => t.pCores, (t) => t.eCores].map((f) => f(computeTopology({ physicalCores: 14, logicalCores: 20 }))),
-    [6, 8],
-  );
-  const k = computeTopology({ physicalCores: 16, logicalCores: 24 });
-  assert.equal(k.pCores, 8);
-  assert.equal(k.eCores, 8);
+test('hybrid formula generalizes across generic hybrid fixtures', () => {
+  for (const [physical, logical] of [[14, 20], [16, 24]]) {
+    const t = computeTopology({ physicalCores: physical, logicalCores: logical });
+    assert.equal(t.pCores, logical - physical);
+    assert.equal(t.eCores, physical - t.pCores);
+  }
 });
 
 test('non-SMT CPU becomes single pool and non-hybrid fallback', () => {
@@ -60,13 +60,8 @@ test('Windows WMI topology query returns authoritative counts', { skip: process.
   assert.ok(t.physicalCores >= 1);
   assert.ok(t.physicalCores <= t.logicalCores);
   assert.equal(t.source, 'wmi');
-  // On this machine: i5-12500H, 12 physical / 16 logical => 4P + 8E.
-  if (/i5-12500H/i.test(t.model)) {
-    assert.equal(t.physicalCores, 12);
-    assert.equal(t.logicalCores, 16);
-    assert.equal(t.pCores, 4);
-    assert.equal(t.eCores, 8);
-  }
+  assert.equal(t.pCores + t.eCores, t.physicalCores);
+  assert.equal(t.isHybrid, t.eCores > 0 && t.pCores > 0);
 });
 
 test('refineTopologyWithWindows resolves without throwing', { skip: process.platform !== 'win32' }, async () => {

@@ -1,6 +1,6 @@
 # dsh-mt-perf-win11 — 使用与实现说明
 
-面向 **Windows 11 + Intel 12 代酷睿混合架构（P-core / E-core）** 的 DeepSeek Harness 性能插件。
+面向 **Windows 11 + Intel 第 12 代及以后 CPU（含 P-core / E-core 混合架构检测）** 的 DeepSeek Harness 性能插件。
 
 ## 解决的问题
 
@@ -24,10 +24,10 @@ snapshotLive() = structuredClone(header) + session.snapshotEvents().map(e => str
 - 缺事件时抛出同 code 的 `SessionQueryError`（`SESSION_QUERY_EVENT_NOT_FOUND`）。
 - 卸载插件时无条件恢复原方法；不改 `app.asar`，不改核心文件。
 
-### 2. 12 代酷睿 P/E 核感知的后台 worker 池
+### 2. Intel 第 12 代及以后 P/E 核感知的后台 worker 池
 
 - 同步启发式根据 `os.cpus()` 先得到拓扑；随后通过 Windows CIM/WMI `Win32_Processor` 拿到权威的物理核 / 逻辑核数。
-- 12 代混合架构只有 P 核有超线程：`P = 逻辑核 − 物理核`，`E = 物理核 − P`。本机 i5-12500H：12 物理 / 16 逻辑 → **4 P + 8 E**。
+- Intel 第 12 代及以后混合架构中 P 核带超线程：`P = 逻辑核 − 物理核`，`E = 物理核 − P`；以 WMI 返回的物理/逻辑核为准，不绑定具体 CPU 型号。
 - 后台任务使用 **E 核数量为并发上限** 的 `worker_threads` 池（默认最多 4 个 worker，按需创建，空闲 30 秒自动回收）。P 核 / 主线程留给 Host 与渲染交互。
 - 后台任务：
   1. `scan-sessions`：在 worker 内扫描 `~/.dsh/sessions` 下的大日志（默认 ≥ 8 MB、跳过 10 分钟内改动的活跃文件）。
@@ -83,7 +83,7 @@ snapshotLive() = structuredClone(header) + session.snapshotEvents().map(e => str
 
 ### 本机实测结果（2026-12-25，Host PID 64268）
 
-- 拓扑：`12th Gen Intel(R) Core(TM) i5-12500H`，WMI 12 physical / 16 logical → `pCores=4, eCores=8, isHybrid=true, source="wmi"`。
+- 拓扑：支持 Intel 第 12 代及以后 CPU；WMI 返回 physical/logical 计数 → `pCores/eCores/isHybrid/source="wmi"`，不预设具体 CPU 型号。
 - 预热首轮：扫描 286 个会话文件，选 9 个大会话（143,760,919 字节），9/9 完成、0 失败，`elapsedMs=313`；worker 池 `spawned=4, completed=10, failed=0, timedOut=0, maxMs=215, threadIds=[6,7,9,8]`，空闲后 `terminatedIdle=4`。
 - 合成基准（20k 事件、约 38.1 MiB）：stock 平均 `65.18 ms`，fast 平均 `0.04 ms`（0.03–0.05 ms），约 **1675.7×**。
 - 真机 `benchmarkRead`（`session-2535417b-7d6b-465b-bd60-298630459d5d`, seq=200, before=2, after=2）：`totalEvents=21196, windowEvents=5, fastMs=0.763, originalMs=1299.069, speedup=1703.3, identical=true`。
