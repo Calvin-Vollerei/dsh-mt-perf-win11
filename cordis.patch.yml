@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-mt-perf-win11
+      name: dsh-mt-perf-win11
+      config:
+        fastReadEvent: true
+        workers: true
+        warmupEnabled: true
+        warmupDelayMs: 15000
+        maxBackgroundWorkers: 4

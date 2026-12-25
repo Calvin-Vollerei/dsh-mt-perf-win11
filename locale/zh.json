@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "多线程性能优化（12 代酷睿 / Win11）",
+    "description": "面向 Windows 11 与 12 代 Intel 酷睿混合架构的 DSH 性能插件：把 sessionQuery.readEvent 从整会话 structuredClone 改为仅克隆目标事件窗口，消除点击交付卡片/读取历史时的 0.5–2 秒 Host 冻结；按 P/E 核拓扑创建后台 worker 线程池，并行预热大会话日志；附设置页实时指标与长对话省渲染。",
+    "detail": "docs/DETAIL.md"
+  }
+}

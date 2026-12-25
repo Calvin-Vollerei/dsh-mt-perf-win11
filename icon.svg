@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DSH multithread performance icon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f2b3d"/>
+      <stop offset="1" stop-color="#143d33"/>
+    </linearGradient>
+    <linearGradient id="pCore" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="eCore" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#bg)" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/>
+  <!-- chip pins -->
+  <g stroke="#7dd3fc" stroke-width="2.6" stroke-linecap="round" opacity=".8">
+    <path d="M20 11v-6M32 11v-6M44 11v-6M20 53v6M32 53v6M44 53v6M11 20h-6M11 32h-6M11 44h-6M53 20h6M53 32h6M53 44h6"/>
+  </g>
+  <!-- P cores (with SMT threads) -->
+  <rect x="17" y="17" width="13" height="13" rx="3" fill="url(#pCore)"/>
+  <rect x="34" y="17" width="13" height="13" rx="3" fill="url(#pCore)"/>
+  <!-- E cores -->
+  <rect x="17" y="34" width="9" height="9" rx="2.2" fill="url(#eCore)"/>
+  <rect x="28.5" y="34" width="9" height="9" rx="2.2" fill="url(#eCore)"/>
+  <rect x="40" y="34" width="9" height="9" rx="2.2" fill="url(#eCore)"/>
+  <!-- thread arrows / lanes -->
+  <path d="M20.5 46h5M29.5 46h5M38.5 46h5" stroke="#a7f3d0" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+  <path d="M23.5 20.5h8M40.5 20.5h8" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round" opacity=".95"/>
+</svg>
