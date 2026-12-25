@@ -1,7 +1,7 @@
 {
   "name": "dsh-mt-perf-win11",
-  "version": "1.0.0",
-  "description": "DSH 性能优化插件 V1.0：窗口化 readEvent、P/E 核感知后台预热，以及交互优先的自适应流调度与合批。",
+  "version": "1.0.1",
+  "description": "DSH 性能优化插件 V1.0.1：窗口化 readEvent、P/E 核感知后台预热、交互优先自适应流调度，并隔离轻量诊断与重型深探针。",
   "type": "module",
   "main": "index.js",
   "repository": {
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/Calvin-Vollerei/dsh-mt-perf-win11/issues"
   },
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": [
     "deepseek-harness",
     "dsh",

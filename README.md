@@ -1,6 +1,8 @@
 # dsh-mt-perf-win11
 
-面向 **Windows 11 + Intel 第 12 代及以后 CPU（含 P-core / E-core 混合架构检测）** 的 DeepSeek Harness 性能插件（`1.0.0`，Host + Client 双端）。
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+面向 **Windows 11 + Intel 第 12 代及以后 CPU（含 P-core / E-core 混合架构检测）** 的 DeepSeek Harness 性能插件（`1.0.1`，Host + Client 双端）。
 
 目标环境：DSH `0.4.0-alpha.1`，Host Node `24.22.3`，Windows 11（`10.0.22631`）；支持 **Intel 第 12 代及以后 CPU**，混合架构下按 WMI 返回的物理/逻辑核计算 P/E 拓扑。
 
@@ -81,7 +83,7 @@ DSH /api/present.open（交付卡片点击等）
 - 路由（Host HTTP，`connection.fetch.register`，同源浏览器会话可用）：
   - `GET|POST /api/dsh-mt-perf/status` → 状态 JSON（`cache-control:no-store`）
   - `POST /api/dsh-mt-perf/config` → 白名单设置项更新 + 立即应用；`{ "warmupNow": true }` 立即预热
-  - `POST /api/dsh-mt-perf/client-report` → 可选渲染端诊断上报（默认不启动；需先在页面 localStorage 设置 `dsh-mt-perf-win11:diagnostics=1` 后重载）
+  - `POST /api/dsh-mt-perf/client-report` → 可选渲染端轻量诊断上报（默认不启动；需先在页面 localStorage 设置 `dsh-mt-perf-win11:diagnostics=1` 后重载）。V1.0.1 起，轻量诊断**不会**自动安装会包装布局 getter、rAF 与定时器并抓调用栈的深探针；后者必须另行设置 `dsh-mt-perf-win11:deep-diagnostics=1`，仅用于有明确起止时间的短时剖析，用完同时删除两个 key 并重载。
   - 当前运行实例 `routesRegistered = 3`（状态 JSON 可查）
 - 设置持久化：`~/.dsh/dsh-mt-perf-win11/config.json`（仅允许已知设置键，clamp 数值；优先级 `cordis.patch.yml 行配置 < config.json`）。
 - 状态落盘：`~/.dsh/dsh-mt-perf-win11/status.json`，每 2 s 原子写（`tmp + rename`），仅诊断用，写失败不抛到 Host 请求。
@@ -119,7 +121,7 @@ dsh-mt-perf-win11/
 ├─ docs/DETAIL.md        # 详细实现与验证说明
 ├─ docs/adaptive-scheduling.md # 交互优先自适应流调度：算法、参数、验证、回滚
 ├─ README.md             # 本文件
-├─ LICENSE               # MIT
+├─ LICENSE               # MITNC-1.0（LicenseRef-MITNC-1.0）
 ├─ scripts/check.mjs     # 全部 JS 语法检查
 └─ test/                 # node:test 单测 + 基准脚本
    ├─ topology.test.mjs
@@ -212,3 +214,10 @@ plugin_manager({ action: "install_bundle", target: "<abs path>/deliverables/dsh-
 - 缺事件错误是一个 `Error`，`name='SessionQueryError'`、`code='SESSION_QUERY_EVENT_NOT_FOUND'`，不是导入的 `SessionQueryError` 类实例；按 `code` 判断的调用方兼容，若严格用 `instanceof` 的调用方需要留意。
 - 运行时通过 linked 本地目录安装，DSH 重新组合时用 `set_plugin` 即可热加载修改，无需重启 DSH；`app.asar` 全程未被修改。
 - 客户端渲染优化属于辅助项，长稳/布局影响未做完整浏览器回归；如果遇到滚动跳动或布局异常，在面板关闭「长对话省渲染」即可即时还原（无需卸载）。
+- V1.0.0 的轻量诊断开关会隐式安装深探针。2026-12-25 现场在 16k DOM 的父会话上，诊断开着时观测到 `longTaskMaxMs=229079.1`、`loafMaxBlockingMs=228951.6`、`inputMaxDurationMs=260504`、`maxObservedDelayMs=61038.1`；这些是含深探针开销的实测值，不能当作纯生产基线。关闭诊断并重载后渲染进程工作集约从 790 MB 降到 417 MB，3 秒 CPU 采样约 8.8% 单核。V1.0.1 修复的是**观测器误加重**；大会话里 React/样式/布局单次提交数百毫秒到数秒的根因仍受 DSH 内部提交粒度限制，传输层调度无法中断已经开始的同步提交。
+
+## 9. 许可证
+
+[MITNC-1.0](LICENSE)（MIT + NO CLAUDE；SPDX：`LicenseRef-MITNC-1.0`）。完整条款、Excluded Party 定义、通知保留与免责声明见 [LICENSE](LICENSE)。
+
+本仓库的代码、文档、发行包与构建产物均以该许可证声明。已发布的 npm `1.0.0` 历史版本保持其原始 MIT 授权；本地修复包 `1.0.1` 与后续版本按 MITNC-1.0 发布。
