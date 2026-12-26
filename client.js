@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.0';
+    var VERSION = '1.0.1';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -1070,6 +1070,17 @@ window.__ModuleLoader__.load({
       counters: { mutations: 0, rafCallbacks: 0, timers: 0, layoutCalls: 0, scrollEvents: 0 }
     };
 
+    // Deep instrumentation is a separate opt-in from lightweight diagnostics.
+    // It wraps hot layout/timer APIs, so it must never be enabled implicitly.
+    var DEEP_DIAGNOSTICS_KEY = 'dsh-mt-perf-win11:deep-diagnostics';
+    function deepDiagnosticsEnabled(storage) {
+      try {
+        return !!(storage && typeof storage.getItem === 'function' && storage.getItem(DEEP_DIAGNOSTICS_KEY) === '1');
+      } catch (eDeepStorage) {
+        return false;
+      }
+    }
+
     function deepBucket() {
       var sec = Math.floor(performance.now() / 1000);
       var last = deep.buckets.length ? deep.buckets[deep.buckets.length - 1] : null;
@@ -2096,7 +2107,14 @@ window.__ModuleLoader__.load({
 
     function startDiagnostics() {
       if (diag.timer) return;
-      try { installDeepProbe(); } catch (eDeep) { void eDeep; }
+      // The deep probe wraps hot layout/timer APIs and captures stacks. It is a
+      // separate, explicit opt-in: lightweight diagnostics must never silently
+      // turn every layout read or timer into an instrumented call on a large
+      // conversation. Enable only for a bounded profiling session with:
+      // localStorage['dsh-mt-perf-win11:deep-diagnostics'] = '1'.
+      try {
+        if (deepDiagnosticsEnabled(window.localStorage)) installDeepProbe();
+      } catch (eDeepFlag) { void eDeepFlag; }
       try { installApiStats(); } catch (eApi) { void eApi; }
       try {
         for (var ie = 0; ie < INPUT_EVENTS.length; ie += 1) {
@@ -3099,6 +3117,9 @@ window.__ModuleLoader__.load({
       // Diagnostics are opt-in: the per-report DOM counters, PerformanceObservers and
       // MutationObserver are useful for profiling but are not needed for normal use.
       // Enable explicitly with localStorage['dsh-mt-perf-win11:diagnostics'] = '1'.
+      // Hot-path deep instrumentation (layout/timer wrappers) additionally requires
+      // localStorage['dsh-mt-perf-win11:deep-diagnostics'] = '1' and is off by default
+      // even when lightweight diagnostics are enabled.
       try {
         if (window.localStorage && window.localStorage.getItem('dsh-mt-perf-win11:diagnostics') === '1') startDiagnostics();
       } catch (eDiag) { void eDiag; }
@@ -3135,6 +3156,17 @@ window.__ModuleLoader__.load({
         enumerable: false
       });
     } catch (eExport) { void eExport; }
+    try {
+      Object.defineProperty(exports, '__diagnostics', {
+        value: {
+          deepKey: DEEP_DIAGNOSTICS_KEY,
+          deepDiagnosticsEnabled: deepDiagnosticsEnabled,
+          diag: diag,
+          deep: deep
+        },
+        enumerable: false
+      });
+    } catch (eExportDiagnostics) { void eExportDiagnostics; }
     return module.exports;
   }
 });

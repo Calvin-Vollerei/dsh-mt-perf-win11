@@ -1,6 +1,6 @@
 # 交互优先自适应流调度（V1.0）
 
-适用范围：`dsh-mt-perf-win11@1.0.0` 客户端插件，DSH `0.4.0-alpha.1` / Electron / Windows 11。
+适用范围：`dsh-mt-perf-win11@1.0.1` 客户端插件，DSH `0.4.0-alpha.1` / Electron / Windows 11。
 实现位置：`client.js` 的 `ADAPTIVE_DEFAULTS`、`adaptiveCreatePolicy`、`adaptiveCreateScheduler`、`applyAdaptiveFeature`。
 
 ## 1. 要解决的问题
@@ -80,6 +80,7 @@ WS text ──► mux.receive wrapper ──┬─ 非 chunk / 其它流 / 非�
 - 关闭时 `applyAdaptiveFeature → stopAdaptive → runtime.dispose('disable')`：先冲刷待发帧，再清定时器/监听/观察器，恢复 `mux.receive/send` 原描述符。
 - 紧急回滚：设置页取消勾选；或 `localStorage['dsh-mt-perf-win11:client']` 把 `interactiveScheduler` 设 `false` 后刷新；或禁用/卸载插件。
 - 调试（仅 `localStorage['dsh-mt-perf-win11:diagnostics']='1'` 时启用）：Host API `setClientConfig({debug:{sessionId, adaptiveEnabled:false|true, adaptiveTest:{action:'activity'|'stop'|'flush', durationMs, intervalMs}}})`，状态见 `status.json → clientReport.report.plugin.adaptive`。
+- **V1.0.1 诊断隔离**：`diagnostics=1` 只启用轻量计数器与 PerformanceObserver。会全量观察 DOM 变更、包装布局 getter/`getBoundingClientRect`/`requestAnimationFrame`/定时器并在部分定时器上抓栈的 `installDeepProbe()` 改为独立的显式开关 `localStorage['dsh-mt-perf-win11:deep-diagnostics']='1'`，默认关闭；仅设置旧开关不再隐式启用深探针。剖析结束同时删除两个 key 并重载，不要长时间留在大会话上。
 
 ## 6. 审计字段（`plugin.adaptive`）
 
@@ -89,7 +90,7 @@ WS text ──► mux.receive wrapper ──┬─ 非 chunk / 其它流 / 非�
 
 ## 7. 验证与已知边界
 
-- `node --test test/`：**33 passed / 0 failed**，其中 `test/adaptive-scheduler.test.mjs` 17 项，覆盖：
+- `node --test test/`：**38 passed / 0 failed**（V1.0.1），其中 `test/adaptive-scheduler.test.mjs` 17 项、`test/diagnostics-optin.test.mjs` 5 项，覆盖：
   - 策略：DOM bias、jank/service 增益、阈值单调性、压力衰减；
   - 仅合法 chunk 入队；barrier 先冲刷同流且字节级原样交付；**无关逻辑流 barrier 不冲刷会话流**；
   - 空闲 quiet 冲刷、连续活动 max-age 一次性整批冲刷（不切片）、空闲整批合流；
@@ -101,3 +102,4 @@ WS text ──► mux.receive wrapper ──┬─ 非 chunk / 其它流 / 非�
   - `17:24:14`：`chunksIn=311, deferredFrames=311, flushedFrames=311, batches=16 (barrier 8 / batch 8), maxQueueFrames=56, maxObservedDelayMs=1106.1 ms, maxSyncFlushMs=0.2 ms, jankEvents=22, serviceMs≈570 ms, stress=1.0, batchMs≈1425 ms` —— 传输入口全部入队、自适应压力回路生效。
   - 在启用/禁用/窗口切换与真实用户操作并发时采样存在噪声；一次 10 s 合成活动窗口（桌面窗口期间被切换到 hidden 触发 `hidden` 冲刷）没有形成完整可用的对比组，不能据此宣称端到端延迟下降百分比。真实用户操作与大会话前后 A/B 需在无界面抢占时复测。
 - **已知边界**：插件只控制“何时把帧交给 DSH”，不改变 DSH 内部一次提交的成本。即使在空闲/barrier 一次性提交整批，DSH 每个快照提交仍可能产生 400–900 ms 长任务；在极端长流且持续交互时，barrier/最大持有到期仍会触发一次提交。要进一步降低交互抢占，下一层应包装 `ctx.uiConversation` 的 `BoundConversation.publish/flush`（报告见 `tmp/perf-research/render-priority-plan.md`），在交互窗口内推迟 `animation-frame` 发布而不延迟协议状态；这属于比本版传输层更侵入的改动，本版未启用。
+- **V1.0.0 现场事故与 V1.0.1 边界**：20:27 的内置诊断抓取到单次主线程长任务 229,079.1 ms、LoAF blocking 228,951.6 ms、输入持续 260,504 ms、最大帧延迟 61,038.1 ms，队列峰值 512、触顶冲刷 32 次；当时 `deep.enabled=true`，DOM 约 15.8k–16.6k。关闭诊断并重载后，报告停止上传、工作集约 790→417 MB、CPU 采样约 8.8% 单核。V1.0.1 移除“轻量诊断隐式安装深探针”，但**不宣称已修复大会话本身的超长同步提交**：该事件含深探针开销，且没有保留下精确调用栈；后续需在深探针关闭的纯生产状态下采集 Chrome trace 定位 React/布局热点，再决定是否进入 `BoundConversation.publish/flush` 层。

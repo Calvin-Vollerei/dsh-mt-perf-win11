@@ -34,7 +34,7 @@ import { createWarmup } from './lib/warmup.js';
 
 export const name = 'dsh-mt-perf-win11';
 export const inject = ['sessionQuery', 'sessions'];
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
 
