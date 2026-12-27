@@ -1,7 +1,7 @@
 {
   "name": "dsh-mt-perf-win11",
   "version": "1.0.6",
-  "description": "DSH 性能优化插件 V1.0.6：窗口化 readEvent、后台预热 worker 池、交互优先自适应流调度与分帧有界排空；设置页可一键注入核心加速补丁（窗口化历史跳转 / 历史 Markdown 脱水合 / 懒挂载 / 流式合批），并隔离轻量诊断与重型深探针。",
+  "description": "DSH 性能优化插件 V1.0.6（支持 DSH 0.4.0-rc.1 及之后版本，本版本与后续更新版本）：窗口化 readEvent、后台预热 worker 池、交互优先自适应流调度与分帧有界排空；常规优化不改 app.asar，设置页「核心补丁注入」按钮仅在用户主动点击后备份并修改 DSH resources/app.asar（窗口化历史跳转 / 历史 Markdown 脱水合 / 懒挂载 / 流式合批），注入后需完全退出并重启 DSH；核心补丁当前针对已验证的 DSH 0.4.0-rc.1 核心 bundle，后续版本哈希变化时显示不兼容并拒绝写入；并隔离轻量诊断与重型深探针。",
   "type": "module",
   "main": "index.js",
   "repository": {
@@ -21,8 +21,10 @@
     "worker-threads",
     "session-query",
     "readEvent",
+    "core-patch",
     "性能优化",
     "多线程",
+    "核心补丁",
     "卡顿"
   ],
   "exports": {
@@ -48,7 +50,7 @@
   ],
   "engines": {
     "node": ">=20.11",
-    "dsh": ">=0.4.0-alpha.1"
+    "dsh": ">=0.4.0-rc.1"
   },
   "scripts": {
     "check": "node scripts/check.mjs",

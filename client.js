@@ -2,9 +2,9 @@
 // 1) Registers “设置 → 多线程性能” panel showing live Host stats (CPU topology, readEvent
 //    fast-path wins, worker pool, warmup progress) and host/client switches via same-origin API.
 // 2) Optional lightweight renderer relief for very long conversations:
-//    - content-visibility:auto on long scroll-list items (>24 children), keeping last 4
-//      and aria-busy rows fully rendered;
+//    - interaction-first adaptive batching of transient streaming frames;
 //    - defer requestAnimationFrame callbacks while document.hidden.
+//    (The 1.0.1 content-visibility experiment is permanently retired.)
 // Everything is additive and removed on dispose.
 
 window.__ModuleLoader__.load({
@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
       warmupTriggered: '已触发预热',
       refresh: '刷新',
       coreOptions: 'DSH 核心加速补丁',
-      coreDesc: '将「加载并跳转到第 N 轮」窗口化提交、历史 Markdown 视口脱水合、折叠组懒挂载与动效合批注入 DSH 内置 app.asar，解决大会话翻到早期轮次长时间卡死。注入前自动备份原包，校验失败自动回滚；注入后需完全退出并重启 DSH 生效。',
+      coreDesc: '将「加载并跳转到第 N 轮」窗口化提交、历史 Markdown 视口脱水合、折叠组懒挂载与动效合批注入 DSH 内置 app.asar，大幅缓解大会话翻到早期轮次时的高负载。仅当你点击「核心补丁注入」按钮后才会备份并修改 DSH 的 resources/app.asar；注入前自动备份原包，写入或校验失败时会尝试从备份恢复；注入后需完全退出并重启 DSH 生效。当前核心补丁针对已验证的 DSH 0.4.0-rc.1 核心 bundle，后续版本哈希变化时会显示「不兼容」并拒绝写入，不损坏安装。',
       coreStateLabel: '注入状态',
       coreState_injected: '已注入（若尚未重启 DSH，请完全退出并重启后生效）',
       coreState_not_injected: '未注入（原始 DSH）',
@@ -67,20 +67,18 @@ window.__ModuleLoader__.load({
       coreState_unavailable: '不可用（未找到 app.asar）',
       coreInject: '核心补丁注入',
       coreInjecting: '正在注入并校验…',
-      coreInjectSuccess: '注入成功，原包已备份。请完全退出并重启 DSH，之后翻到第 1 轮不再卡死。',
+      coreInjectSuccess: '注入成功，原包已备份。请完全退出并重启 DSH 后生效。',
       coreAlready: '核心补丁已经注入，无需重复操作。',
       coreInjectFailed: '注入失败：{error}',
       coreBackup: '备份：{path}',
       coreUnsupported: '当前 DSH 版本的核心 bundle 与已验证的 0.4.0-rc.1 不一致，已拒绝注入以免损坏安装。',
-      coreSize: '安装包 {size} MB · 注入约需 2–5 秒',
+      coreSize: 'app.asar {size} MB · 注入约需 2–5 秒',
       clientOptions: '渲染端优化（当前页面）',
-      lazyListToggle: '长对话省渲染：content-visibility:auto（≥24 项的列表）',
       pauseRafToggle: '窗口隐藏时暂停 requestAnimationFrame 回调',
       adaptiveToggle: '交互优先自适应调度（输入/点击/滚动时暂存并合批后台流式更新）',
       adaptiveActive: '压力 {stress}% · {mode} · 暂存 {queued} 帧 · 已合批 {batches} 批 · 最大延迟 {delay} ms',
       adaptiveError: '自适应调度未生效：{error}',
-      lazyListActive: '已标记列表 {lists} 个，跳过渲染约 {items} 项',
-      note: 'Host 侧常规优化通过公开的 sessionQuery.readEvent 方法包裹实现，不改 app.asar；仅当你点击「核心补丁注入」时才会备份并修改 DSH 的 app.asar。其余开关可随时关闭或卸载插件回滚。',
+      note: '常规 Host / Client 优化通过 DSH 公开的插件与服务扩展点接入，不改 app.asar；只有你主动点击设置页「核心补丁注入」按钮后才会备份并修改 DSH 的 resources/app.asar，注入后需完全退出并重启 DSH。其余开关可随时关闭或卸载插件回滚。',
       phase_idle: '等待调度',
       phase_scheduled: '已安排（延迟执行）',
       phase_disabled: '已关闭',
@@ -126,7 +124,7 @@ window.__ModuleLoader__.load({
       warmupTriggered: 'Warmup triggered',
       refresh: 'Refresh',
       coreOptions: 'DSH core acceleration patch',
-      coreDesc: 'Injects windowed "load and jump to turn N", off-viewport history Markdown hydration, lazy folded-group mounting and motion batching into DSH built-in app.asar to eliminate the long freeze when jumping to early turns in very large sessions. The original archive is backed up and verified first; restart DSH fully after injecting.',
+      coreDesc: 'Injects windowed "load and jump to turn N", off-viewport history Markdown hydration, lazy folded-group mounting and motion batching into DSH built-in app.asar to greatly reduce the heavy jump to early turns in very large sessions. Only after you click the "Inject core patch" button does the plugin back up and modify DSH resources/app.asar; the original archive is backed up and verified first, and DSH must be fully quit and restarted after injecting. The core patch currently targets the verified DSH 0.4.0-rc.1 core bundles; if hashes differ in later versions it shows incompatible and refuses to write without damaging the installation.',
       coreStateLabel: 'Injection state',
       coreState_injected: 'Injected (fully quit and restart DSH if you have not already)',
       coreState_not_injected: 'Not injected (stock DSH)',
@@ -142,13 +140,11 @@ window.__ModuleLoader__.load({
       coreUnsupported: 'Core bundles do not match the validated DSH 0.4.0-rc.1 baseline; injection was refused to protect the installation.',
       coreSize: 'Archive {size} MB · injection usually takes 2–5 s',
       clientOptions: 'Renderer optimisation (this page)',
-      lazyListToggle: 'Long conversation list saving: content-visibility:auto (≥24 items)',
       pauseRafToggle: 'Defer requestAnimationFrame callbacks while window is hidden',
       adaptiveToggle: 'Interaction-first adaptive scheduling (coalesce background streaming during input/click/scroll)',
       adaptiveActive: 'stress {stress}% · {mode} · queued {queued} frames · {batches} batches · max delay {delay} ms',
       adaptiveError: 'Adaptive scheduler inactive: {error}',
-      lazyListActive: '{lists} lists tagged, about {items} items skipped',
-      note: 'Regular Host optimizations wrap the public sessionQuery.readEvent method without touching app.asar; only clicking "Inject core patch" backs up and modifies DSH app.asar. All other switches can be disabled or the plugin uninstalled to roll back.',
+      note: 'Regular Host / Client optimizations use DSH public plugin and service extension points and do not modify app.asar; only after you click the settings "Inject core patch" button does the plugin back up and modify DSH resources/app.asar, and DSH must be fully quit and restarted afterwards. All other switches can be disabled or the plugin uninstalled to roll back.',
       phase_idle: 'idle',
       phase_scheduled: 'scheduled',
       phase_disabled: 'disabled',
@@ -3080,10 +3076,13 @@ window.__ModuleLoader__.load({
           setCoreBusy(true);
           setCoreErr('');
           setCoreMsg('');
-          fetch('/api/dsh-mt-perf/core-patch/apply', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: '{}'
+          fetch('/api/dsh-mt-perf/core-patch/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+            if (!s || !s.ok || !s.intentToken) throw new Error('core intent token unavailable');
+            return fetch('/api/dsh-mt-perf/core-patch/apply', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-dsh-mt-perf-core-intent': s.intentToken },
+              body: '{}'
+            });
           }).then(function (r) { return r.json(); }).then(function (j) {
             if (j && j.ok) {
               var cp = j.corePatch || j.status || null;

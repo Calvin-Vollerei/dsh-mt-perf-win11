@@ -4,7 +4,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.6`）。
 
-本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。常规优化均通过 DSH 的插件、服务和客户端扩展点接入，不修改 DSH 内置文件；**1.0.6 起设置页另提供「核心补丁注入」按钮，仅在用户主动点击后**备份并修改 DSH 的 `resources/app.asar`，以启用窗口化历史跳转等核心加速（详见 1.5）。
+本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。常规 Host / Client 优化通过 DSH 的插件、服务和客户端扩展点接入，不改 `app.asar`；**1.0.6 起设置页另提供「核心补丁注入」按钮，只有用户主动点击该按钮后才会备份并修改 DSH 的 `resources/app.asar`**，以启用窗口化历史跳转等核心加速，注入后需**完全退出并重启 DSH**（详见 1.5）。
 
 ## 1. 优化内容
 
@@ -33,7 +33,7 @@ DSH 的 `ctx.sessionQuery.readEvent` 只需要目标事件及有限上下文，�
 
 ### 1.3 交互优先自适应流调度（默认开启）
 
-包装 `ctx.remote.streams.receive/send` 的实例方法，不修改核心文件、不触碰 `WebSocket.prototype`、不影响 HTTP RPC。
+包装 `ctx.remote.streams.receive/send` 的实例方法；该常规优化不改 `app.asar`、不触碰 `WebSocket.prototype`、不影响 HTTP RPC。
 
 - 只有 `session/follow` 上合法的 `assistant-stream/chunk` 瞬态帧可被暂存；
 - `start/end/error/snapshot/event`、控制帧、工具完成与结算、未知流帧一律即时；
@@ -55,12 +55,12 @@ DSH 的 `ctx.sessionQuery.readEvent` 只需要目标事件及有限上下文，�
 
 ### 1.5 核心加速补丁注入（1.0.6，设置页按钮，可选）
 
-DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 在「设置 → 多线程性能 → DSH 核心加速补丁」提供**唯一一个「核心补丁注入」按钮**；用户点击后自动完成下列操作：
+DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 在「设置 → 多线程性能 → DSH 核心加速补丁」卡片中只提供**一个「核心补丁注入」按钮**；用户点击后自动完成下列操作：
 
-1. 读取 `resources/app.asar` 头信息，逐一校验 4 个核心 bundle 的 SHA-256 与大小是否等于已验证的 DSH `0.4.0-rc.1` 原始版本（`session-controller`、`chat`、`conversation`、`renderer`）；任何一项未知即判定「不兼容」并**拒绝注入**，不写入任何字节。
+1. 读取 `resources/app.asar` 头信息，逐一校验 4 个核心 bundle 的 SHA-256 与大小是否等于已验证的 DSH `0.4.0-rc.1` 原始版本（`session-controller`、`chat`、`conversation`、`renderer`）；任何一项未知即判定「不兼容」并**拒绝注入**，不写入任何字节。当前核心补丁针对已验证的 DSH `0.4.0-rc.1` 核心 bundle；后续 DSH 版本若核心 bundle 哈希变化，会显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
 2. 把打包在插件 `lib/core-bundles/` 内的 4 个已编译补丁 bundle 追加到 asar 数据区末尾（只追加、不改旧条目），写暂存文件；随后重新解析暂存 asar，逐条校验目标 SHA-256/大小/内容、除目标外文件树完全一致、整个暂存文件 SHA-256 一致。
 3. 将原 `app.asar` 完整备份到 `~/.dsh/dsh-mt-perf-win11/core-backups/app.asar.<UTC时间>.bak` 并校验哈希。
-4. 原地覆盖写入 live `app.asar`（Electron 占用时无法 rename），写后再次校验整个文件 SHA-256；任何失败自动用备份恢复原包。记录写入 `~/.dsh/dsh-mt-perf-win11/core-patch.json`（前后哈希、备份路径、修补条目）。
+4. 原地覆盖写入 live `app.asar`（Electron 占用时无法 rename），写后再次校验整个文件 SHA-256；写入或校验失败时会尝试从备份恢复原包。记录写入 `~/.dsh/dsh-mt-perf-win11/core-patch.json`（前后哈希、备份路径、修补条目）。
 
 注入的补丁内容：
 
@@ -69,7 +69,7 @@ DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 �
 - **`dsh-client-ui-conversation`**：窄 selector 订阅与 `settle-assistant` 逐帧结算。
 - **`dsh-client-ui-renderer`**：slot/factory/scope 稳定订阅闭包。
 
-**生效条件**：注入成功后必须**完全退出并重启 DSH**（运行中的进程仍加载旧代码）。重启后设置页状态显示「已注入」。手动回滚：完全退出 DSH，用 `core-backups` 中记录的备份覆盖回 `resources/app.asar` 即可；Host 也提供 `restoreCorePatch()` API。
+**生效条件**：注入成功后必须**完全退出并重启 DSH**（运行中的进程仍加载旧代码）。重启后设置页状态显示「已注入」。手动回滚：完全退出 DSH，用 `core-backups` 中记录的备份覆盖回 `resources/app.asar` 即可。
 
 ### 1.6 设置页与状态
 
@@ -88,9 +88,9 @@ Host 路由：
 - `GET|POST /api/dsh-mt-perf/status` → 当前状态 JSON；
 - `POST /api/dsh-mt-perf/config` → 更新白名单配置并即时应用；`{ "warmupNow": true }` 立即预热；
 - `POST /api/dsh-mt-perf/client-report` → 可选的渲染端轻量诊断上报。
-- `GET /api/dsh-mt-perf/core-patch/status` → 核心补丁状态（注入/未注入/不兼容/不可用、asar 路径/大小、备份记录）；
-- `POST /api/dsh-mt-perf/core-patch/apply` → 执行核心补丁注入（设置页按钮调用，自带版本校验/备份/自检/回滚）；
-- `POST /api/dsh-mt-perf/core-patch/restore` → 从最近备份还原核心补丁（供手动回滚）。
+- `GET /api/dsh-mt-perf/core-patch/status` → 核心补丁状态（注入/未注入/不兼容/不可用、asar 路径/大小、备份记录）及一次性 `intentToken`；
+- `POST /api/dsh-mt-perf/core-patch/apply` → 仅供设置页按钮调用；必须带 `x-dsh-mt-perf-core-intent` 一次性请求头，且只接受同源 POST，自带版本校验/备份/自检/回滚；不暴露在 `globalThis` 插件 API 或 `ctx.provide` 上；
+- `POST /api/dsh-mt-perf/core-patch/restore` → 同一保护下的从最近备份还原（供手动回滚）；不会通过公开插件 API 暴露。
 
 ### 1.7 诊断分层
 
@@ -99,9 +99,9 @@ Host 路由：
 
 ## 2. 安装与兼容
 
-- 需要 DSH `>= 0.4.0-alpha.1`；兼容范围以 `package.json` 的 `engines` 为准。
+- 支持范围：**DSH 0.4.0-rc.1 及之后版本（本版本与后续更新版本）**；`package.json` 的 `engines.dsh` 为 `>=0.4.0-rc.1`。
 - 在 DSH 的插件入口安装并启用本包，或使用 `plugin_manager` 将该包加入 profile 的依赖与 `dsh.profile.bundles`，然后重新组合插件即可；重新加载插件不需要重启 DSH。
-- 常规优化不修改 `app.asar`；核心补丁注入仅在用户点击设置页按钮时执行，需要 DSH `0.4.0-rc.1` 原始核心 bundle（未知版本会被拒绝）。不依赖任何其他插件。
+- 常规 Host / Client 优化不改 `app.asar`；只有用户主动点击设置页「核心补丁注入」按钮后才会备份并修改 DSH 的 `resources/app.asar`，注入后需完全退出并重启 DSH。核心补丁当前针对已验证的 DSH 0.4.0-rc.1 核心 bundle；后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装。不依赖任何其他插件。
 
 ## 3. 配置项
 
@@ -139,7 +139,7 @@ node test/bench-fast-read.mjs   # 合成基准
 - 若 DSH 内部 API 变更，包装器异常时会自动回退原始 `readEvent` 并计入 `errors`。
 - 自适应调度只延后可暂存的瞬态流帧，不改变协议顺序与持久化语义；遇到布局或交互异常可在设置页关闭对应开关。
 - 回滚：在设置页关闭各项开关；禁用整个插件；或从 profile 移除 `dsh-mt-perf-win11` bundle 并删除 `~/.dsh/dsh-mt-perf-win11`。停用时所有被包装的方法恢复原始实现。
-- 核心补丁回滚：若已注入核心补丁，需用 `~/.dsh/dsh-mt-perf-win11/core-backups/` 中记录的备份覆盖回 `resources/app.asar`（或调用 `restoreCorePatch()`），再完全退出并重启 DSH；仅卸载插件不会还原核心 `app.asar`。
+- 核心补丁回滚：若已注入核心补丁，需用 `~/.dsh/dsh-mt-perf-win11/core-backups/` 中记录的备份覆盖回 `resources/app.asar`，再完全退出并重启 DSH；仅卸载插件不会还原核心 `app.asar`。
 
 ## 6. 许可证
 

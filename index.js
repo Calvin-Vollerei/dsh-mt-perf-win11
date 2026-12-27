@@ -12,6 +12,7 @@
 // and live measurements.
 
 import { performance } from 'node:perf_hooks';
+import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,6 +39,7 @@ export const inject = ['sessionQuery', 'sessions'];
 const VERSION = '1.0.6';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
+const CORE_INTENT_HEADER = 'x-dsh-mt-perf-core-intent';
 
 function makeLogger(ctx) {
   try {
@@ -92,7 +94,10 @@ export function apply(ctx, rowConfig = {}) {
   let flushTimer = null;
   let statusInterval = null;
   let disposeEffect = null;
-  let routesRegistered = 0;
+let routesRegistered = 0;
+// One-shot ticket handed only to the same-origin settings page via GET status.
+// apply/restore are not exposed on the public plugin API and require this header.
+let coreIntentToken = randomBytes(24).toString('hex');
 
   const desiredWorkers = () => backgroundWorkerCount(state.topology, settings.maxBackgroundWorkers, settings.workers);
 
@@ -292,7 +297,7 @@ export function apply(ctx, rowConfig = {}) {
       corePatch: corePatcher.status(),
       routesRegistered,
       clientReport: state.clientReport,
-  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush', 'corePatchStatus', 'applyCorePatch', 'restoreCorePatch'] },
+  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush', 'corePatchStatus'] },
     };
   }
 
@@ -348,16 +353,6 @@ export function apply(ctx, rowConfig = {}) {
       return { ok, phase: warmup.status().phase };
     },
     corePatchStatus: () => corePatcher.status(true),
-    applyCorePatch: async () => {
-      const result = await corePatcher.apply();
-      scheduleFlush(100);
-      return result;
-    },
-    restoreCorePatch: async () => {
-      const result = await corePatcher.restore();
-      scheduleFlush(100);
-      return result;
-    },
     flush: () => flushStatus(),
     describeTopology: () => describeTopology(state.topology),
   };
@@ -446,46 +441,91 @@ export function apply(ctx, rowConfig = {}) {
         });
       };
 
+      // Settings-page-only guard for core patch mutations. Requires a one-shot
+      // intent token fetched immediately before the click plus a same-origin
+      // Origin header when the browser sends one. It is not an authorization
+      // boundary against other scripts in the same page, only CSRF/accidental
+      // cross-origin or GET-triggered mutation protection.
+      const guardCoreMutation = (request) => {
+        const headers = request && request.headers;
+        const token = headers && typeof headers.get === 'function' ? headers.get(CORE_INTENT_HEADER) : null;
+        if (!token || token !== coreIntentToken) {
+          return Response.json({ ok: false, code: 'INTENT_REQUIRED', error: '核心补丁仅可通过设置页按钮调用。' }, {
+            status: 403,
+            headers: { 'cache-control': 'no-store' },
+          });
+        }
+        const origin = typeof headers.get === 'function' ? headers.get('origin') : null;
+        if (origin) {
+          let originHost = null;
+          try { originHost = new URL(origin).host; } catch { /* invalid origin */ }
+          const host = headers.get('host');
+          if (!originHost || !host || originHost !== host) {
+            return Response.json({ ok: false, code: 'CROSS_ORIGIN', error: '已拒绝跨源核心补丁请求。' }, {
+              status: 403,
+              headers: { 'cache-control': 'no-store' },
+            });
+          }
+        }
+        // Rotate immediately: a second request must fetch a fresh status first.
+        coreIntentToken = randomBytes(24).toString('hex');
+        return null;
+      };
+
+      const coreStatusHandler = async () => Response.json({
+        ok: true,
+        corePatch: corePatcher.status(true),
+        intentToken: coreIntentToken,
+      }, { headers: { 'cache-control': 'no-store' } });
+
+      const coreApplyHandler = async (request) => {
+        const denied = guardCoreMutation(request);
+        if (denied) return denied;
+        try {
+          const result = await corePatcher.apply();
+          scheduleFlush(100);
+          return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
+        } catch (error) {
+          return Response.json({
+            ok: false,
+            error: String(error && error.message ? error.message : error),
+            code: error && error.code ? error.code : 'APPLY_FAILED',
+            detail: error && error.detail ? error.detail : null,
+            corePatch: corePatcher.status(true),
+          }, { headers: { 'cache-control': 'no-store' } });
+        }
+      };
+
+      const coreRestoreHandler = async (request) => {
+        const denied = guardCoreMutation(request);
+        if (denied) return denied;
+        try {
+          const result = await corePatcher.restore();
+          scheduleFlush(100);
+          return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
+        } catch (error) {
+          return Response.json({
+            ok: false,
+            error: String(error && error.message ? error.message : error),
+            code: error && error.code ? error.code : 'RESTORE_FAILED',
+            corePatch: corePatcher.status(true),
+          }, { headers: { 'cache-control': 'no-store' } });
+        }
+      };
+
       const routes = [
         ['/api/dsh-mt-perf/status', statusHandler],
         ['/api/dsh-mt-perf/config', configHandler],
         ['/api/dsh-mt-perf/client-report', clientReportHandler],
-        ['/api/dsh-mt-perf/core-patch/status', async () => Response.json({ ok: true, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } })],
-        ['/api/dsh-mt-perf/core-patch/apply', async () => {
-          try {
-            const result = await corePatcher.apply();
-            scheduleFlush(100);
-            return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
-          } catch (error) {
-            return Response.json({
-              ok: false,
-              error: String(error && error.message ? error.message : error),
-              code: error && error.code ? error.code : 'APPLY_FAILED',
-              detail: error && error.detail ? error.detail : null,
-              corePatch: corePatcher.status(true),
-            }, { headers: { 'cache-control': 'no-store' } });
-          }
-        }],
-        ['/api/dsh-mt-perf/core-patch/restore', async () => {
-          try {
-            const result = await corePatcher.restore();
-            scheduleFlush(100);
-            return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
-          } catch (error) {
-            return Response.json({
-              ok: false,
-              error: String(error && error.message ? error.message : error),
-              code: error && error.code ? error.code : 'RESTORE_FAILED',
-              corePatch: corePatcher.status(true),
-            }, { headers: { 'cache-control': 'no-store' } });
-          }
-        }],
+        ['/api/dsh-mt-perf/core-patch/status', coreStatusHandler, ['GET']],
+        ['/api/dsh-mt-perf/core-patch/apply', coreApplyHandler, ['POST']],
+        ['/api/dsh-mt-perf/core-patch/restore', coreRestoreHandler, ['POST']],
       ];
-      for (const [path, handler] of routes) {
+      for (const [path, handler, methods = ['GET', 'POST']] of routes) {
         try {
           c.effect(
             () => {
-              const dispose = register({ path, methods: ['GET', 'POST'], requestBody: 'buffered', fetch: handler });
+              const dispose = register({ path, methods, requestBody: 'buffered', fetch: handler });
               if (typeof dispose !== 'function') return dispose;
               routesRegistered += 1;
               return () => {
