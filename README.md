@@ -2,9 +2,9 @@
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.5`）。
+面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.6`）。
 
-本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。所有改动均通过 DSH 的插件、服务和客户端扩展点接入，不修改 DSH 内置文件。
+本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。常规优化均通过 DSH 的插件、服务和客户端扩展点接入，不修改 DSH 内置文件；**1.0.6 起设置页另提供「核心补丁注入」按钮，仅在用户主动点击后**备份并修改 DSH 的 `resources/app.asar`，以启用窗口化历史跳转等核心加速（详见 1.5）。
 
 ## 1. 优化内容
 
@@ -53,7 +53,25 @@ DSH 的 `ctx.sessionQuery.readEvent` 只需要目标事件及有限上下文，�
 - **自 1.0.2 起的修复（1.0.5 沿用）**：移除了会改变长列表离屏布局的实验性 `content-visibility:auto` 方案及其预取观察器。该实验可能让离屏行测量为 0 高度并在滚动时触发布局抖动，升级后即使旧配置里仍保存 `lazyList:true` 也会被强制关闭；
 - 渲染端只做与 DSH 页面生命周期相关的调度与清理，卸载或关闭开关时恢复原始函数。
 
-### 1.5 设置页与状态
+### 1.5 核心加速补丁注入（1.0.6，设置页按钮，可选）
+
+DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 在「设置 → 多线程性能 → DSH 核心加速补丁」提供**唯一一个「核心补丁注入」按钮**；用户点击后自动完成下列操作：
+
+1. 读取 `resources/app.asar` 头信息，逐一校验 4 个核心 bundle 的 SHA-256 与大小是否等于已验证的 DSH `0.4.0-rc.1` 原始版本（`session-controller`、`chat`、`conversation`、`renderer`）；任何一项未知即判定「不兼容」并**拒绝注入**，不写入任何字节。
+2. 把打包在插件 `lib/core-bundles/` 内的 4 个已编译补丁 bundle 追加到 asar 数据区末尾（只追加、不改旧条目），写暂存文件；随后重新解析暂存 asar，逐条校验目标 SHA-256/大小/内容、除目标外文件树完全一致、整个暂存文件 SHA-256 一致。
+3. 将原 `app.asar` 完整备份到 `~/.dsh/dsh-mt-perf-win11/core-backups/app.asar.<UTC时间>.bak` 并校验哈希。
+4. 原地覆盖写入 live `app.asar`（Electron 占用时无法 rename），写后再次校验整个文件 SHA-256；任何失败自动用备份恢复原包。记录写入 `~/.dsh/dsh-mt-perf-win11/core-patch.json`（前后哈希、备份路径、修补条目）。
+
+注入的补丁内容：
+
+- **`dsh-api-session-controller`**：`loadThrough(seq)` 静默取页后只提交目标轮附近的有界窗口（从目标起至少 500 事件、在下一个 `turn/start` 截断、最多约 1200 事件，超长目标轮补到该轮结束），以 `installWindow` 替换可见窗口；已停在早期窗口时向后跳转先 `resync` 重开尾窗再取页定位。解决点击「加载并跳转到第 1 轮」时一次性 prepend 全部历史导致的长时间无响应。
+- **`dsh-client-ui-chat`**：历史 assistant 正文（已结算且 ≥320 字符）离屏先渲染完整纯文本、进入视口 800px + idle 后再水合 Markdown/KaTeX；已完成/折叠进程组懒挂载；flow-motion 批量测量/写入。
+- **`dsh-client-ui-conversation`**：窄 selector 订阅与 `settle-assistant` 逐帧结算。
+- **`dsh-client-ui-renderer`**：slot/factory/scope 稳定订阅闭包。
+
+**生效条件**：注入成功后必须**完全退出并重启 DSH**（运行中的进程仍加载旧代码）。重启后设置页状态显示「已注入」。手动回滚：完全退出 DSH，用 `core-backups` 中记录的备份覆盖回 `resources/app.asar` 即可；Host 也提供 `restoreCorePatch()` API。
+
+### 1.6 设置页与状态
 
 插件在 DSH 设置中注册「多线程性能」分区，可查看：
 
@@ -70,8 +88,11 @@ Host 路由：
 - `GET|POST /api/dsh-mt-perf/status` → 当前状态 JSON；
 - `POST /api/dsh-mt-perf/config` → 更新白名单配置并即时应用；`{ "warmupNow": true }` 立即预热；
 - `POST /api/dsh-mt-perf/client-report` → 可选的渲染端轻量诊断上报。
+- `GET /api/dsh-mt-perf/core-patch/status` → 核心补丁状态（注入/未注入/不兼容/不可用、asar 路径/大小、备份记录）；
+- `POST /api/dsh-mt-perf/core-patch/apply` → 执行核心补丁注入（设置页按钮调用，自带版本校验/备份/自检/回滚）；
+- `POST /api/dsh-mt-perf/core-patch/restore` → 从最近备份还原核心补丁（供手动回滚）。
 
-### 1.6 诊断分层
+### 1.7 诊断分层
 
 - 轻量诊断：`localStorage["dsh-mt-perf-win11:diagnostics"]="1"`，只启用轻量计数、PerformanceObserver 与定期上报；
 - 重型深探针：必须另外设置 `localStorage["dsh-mt-perf-win11:deep-diagnostics"]="1"`，默认关闭；其会包装布局读取、rAF 与定时器并采样调用栈，仅用于有明确起止时间的短时剖析。
@@ -80,7 +101,7 @@ Host 路由：
 
 - 需要 DSH `>= 0.4.0-alpha.1`；兼容范围以 `package.json` 的 `engines` 为准。
 - 在 DSH 的插件入口安装并启用本包，或使用 `plugin_manager` 将该包加入 profile 的依赖与 `dsh.profile.bundles`，然后重新组合插件即可；重新加载插件不需要重启 DSH。
-- 本插件不接受运行时 `app.asar` 修改，也不依赖任何其他插件。
+- 常规优化不修改 `app.asar`；核心补丁注入仅在用户点击设置页按钮时执行，需要 DSH `0.4.0-rc.1` 原始核心 bundle（未知版本会被拒绝）。不依赖任何其他插件。
 
 ## 3. 配置项
 
@@ -106,11 +127,11 @@ Host 路由：
 
 ```text
 node scripts/check.mjs     # 全部 JS/MJS 语法检查
-node --test test/          # 49 项单元测试
+node --test test/          # 53 项单元测试
 node test/bench-fast-read.mjs   # 合成基准
 ```
 
-单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈、页面隐藏/卸载恢复，以及大积压分帧切片排空、切片期间硬上限与 barrier、空闲即停监视 rAF、DOM 体积采样节流、streamId 严格解析、中文/表情 UTF-8 字节计量与切片期间 FIFO。
+单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈、页面隐藏/卸载恢复、大积压分帧切片排空、切片期间硬上限与 barrier、空闲即停监视 rAF、DOM 体积采样节流、streamId 严格解析、中文/表情 UTF-8 字节计量与切片期间 FIFO，以及核心补丁资源完整性、缺失/损坏 asar 的安全拒绝与无备份 restore 拒绝。
 
 ## 5. 边界与回滚
 
@@ -118,6 +139,7 @@ node test/bench-fast-read.mjs   # 合成基准
 - 若 DSH 内部 API 变更，包装器异常时会自动回退原始 `readEvent` 并计入 `errors`。
 - 自适应调度只延后可暂存的瞬态流帧，不改变协议顺序与持久化语义；遇到布局或交互异常可在设置页关闭对应开关。
 - 回滚：在设置页关闭各项开关；禁用整个插件；或从 profile 移除 `dsh-mt-perf-win11` bundle 并删除 `~/.dsh/dsh-mt-perf-win11`。停用时所有被包装的方法恢复原始实现。
+- 核心补丁回滚：若已注入核心补丁，需用 `~/.dsh/dsh-mt-perf-win11/core-backups/` 中记录的备份覆盖回 `resources/app.asar`（或调用 `restoreCorePatch()`），再完全退出并重启 DSH；仅卸载插件不会还原核心 `app.asar`。
 
 ## 6. 许可证
 

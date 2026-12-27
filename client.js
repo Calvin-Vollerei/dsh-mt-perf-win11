@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.5';
+    var VERSION = '1.0.6';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -57,6 +57,22 @@ window.__ModuleLoader__.load({
       warmupNow: '立即预热',
       warmupTriggered: '已触发预热',
       refresh: '刷新',
+      coreOptions: 'DSH 核心加速补丁',
+      coreDesc: '将「加载并跳转到第 N 轮」窗口化提交、历史 Markdown 视口脱水合、折叠组懒挂载与动效合批注入 DSH 内置 app.asar，解决大会话翻到早期轮次长时间卡死。注入前自动备份原包，校验失败自动回滚；注入后需完全退出并重启 DSH 生效。',
+      coreStateLabel: '注入状态',
+      coreState_injected: '已注入（若尚未重启 DSH，请完全退出并重启后生效）',
+      coreState_not_injected: '未注入（原始 DSH）',
+      coreState_partial: '部分注入',
+      coreState_unknown: '不兼容（核心版本未知或已被修改）',
+      coreState_unavailable: '不可用（未找到 app.asar）',
+      coreInject: '核心补丁注入',
+      coreInjecting: '正在注入并校验…',
+      coreInjectSuccess: '注入成功，原包已备份。请完全退出并重启 DSH，之后翻到第 1 轮不再卡死。',
+      coreAlready: '核心补丁已经注入，无需重复操作。',
+      coreInjectFailed: '注入失败：{error}',
+      coreBackup: '备份：{path}',
+      coreUnsupported: '当前 DSH 版本的核心 bundle 与已验证的 0.4.0-rc.1 不一致，已拒绝注入以免损坏安装。',
+      coreSize: '安装包 {size} MB · 注入约需 2–5 秒',
       clientOptions: '渲染端优化（当前页面）',
       lazyListToggle: '长对话省渲染：content-visibility:auto（≥24 项的列表）',
       pauseRafToggle: '窗口隐藏时暂停 requestAnimationFrame 回调',
@@ -64,7 +80,7 @@ window.__ModuleLoader__.load({
       adaptiveActive: '压力 {stress}% · {mode} · 暂存 {queued} 帧 · 已合批 {batches} 批 · 最大延迟 {delay} ms',
       adaptiveError: '自适应调度未生效：{error}',
       lazyListActive: '已标记列表 {lists} 个，跳过渲染约 {items} 项',
-      note: 'Host 侧通过公开的 sessionQuery.readEvent 方法包裹实现，不改 app.asar；可随时在此关闭或卸载插件回滚。',
+      note: 'Host 侧常规优化通过公开的 sessionQuery.readEvent 方法包裹实现，不改 app.asar；仅当你点击「核心补丁注入」时才会备份并修改 DSH 的 app.asar。其余开关可随时关闭或卸载插件回滚。',
       phase_idle: '等待调度',
       phase_scheduled: '已安排（延迟执行）',
       phase_disabled: '已关闭',
@@ -109,6 +125,22 @@ window.__ModuleLoader__.load({
       warmupNow: 'Warm now',
       warmupTriggered: 'Warmup triggered',
       refresh: 'Refresh',
+      coreOptions: 'DSH core acceleration patch',
+      coreDesc: 'Injects windowed "load and jump to turn N", off-viewport history Markdown hydration, lazy folded-group mounting and motion batching into DSH built-in app.asar to eliminate the long freeze when jumping to early turns in very large sessions. The original archive is backed up and verified first; restart DSH fully after injecting.',
+      coreStateLabel: 'Injection state',
+      coreState_injected: 'Injected (fully quit and restart DSH if you have not already)',
+      coreState_not_injected: 'Not injected (stock DSH)',
+      coreState_partial: 'Partially injected',
+      coreState_unknown: 'Incompatible (unknown or modified core version)',
+      coreState_unavailable: 'Unavailable (app.asar not found)',
+      coreInject: 'Inject core patch',
+      coreInjecting: 'Injecting and verifying…',
+      coreInjectSuccess: 'Injection succeeded and the original archive was backed up. Fully quit and restart DSH to activate the patch.',
+      coreAlready: 'Core patch is already injected.',
+      coreInjectFailed: 'Injection failed: {error}',
+      coreBackup: 'Backup: {path}',
+      coreUnsupported: 'Core bundles do not match the validated DSH 0.4.0-rc.1 baseline; injection was refused to protect the installation.',
+      coreSize: 'Archive {size} MB · injection usually takes 2–5 s',
       clientOptions: 'Renderer optimisation (this page)',
       lazyListToggle: 'Long conversation list saving: content-visibility:auto (≥24 items)',
       pauseRafToggle: 'Defer requestAnimationFrame callbacks while window is hidden',
@@ -116,7 +148,7 @@ window.__ModuleLoader__.load({
       adaptiveActive: 'stress {stress}% · {mode} · queued {queued} frames · {batches} batches · max delay {delay} ms',
       adaptiveError: 'Adaptive scheduler inactive: {error}',
       lazyListActive: '{lists} lists tagged, about {items} items skipped',
-      note: 'Host half wraps the public sessionQuery.readEvent method; app.asar is untouched. Toggle off here or uninstall to roll back.',
+      note: 'Regular Host optimizations wrap the public sessionQuery.readEvent method without touching app.asar; only clicking "Inject core patch" backs up and modifies DSH app.asar. All other switches can be disabled or the plugin uninstalled to roll back.',
       phase_idle: 'idle',
       phase_scheduled: 'scheduled',
       phase_disabled: 'disabled',
@@ -3006,6 +3038,9 @@ window.__ModuleLoader__.load({
         var cfgArr = React.useState(function () { return Object.assign({}, feat.cfg); }); var clientCfg = cfgArr[0]; var setClientCfg = cfgArr[1];
         var tickArr = React.useState(0); var tick = tickArr[0]; var setTick = tickArr[1];
         var busyRef = React.useRef(false);
+        var coreBusyArr = React.useState(false); var coreBusy = coreBusyArr[0]; var setCoreBusy = coreBusyArr[1];
+        var coreMsgArr = React.useState(''); var coreMsg = coreMsgArr[0]; var setCoreMsg = coreMsgArr[1];
+        var coreErrArr = React.useState(''); var coreErr = coreErrArr[0]; var setCoreErr = coreErrArr[1];
 
         React.useEffect(function () {
           var alive = true;
@@ -3037,6 +3072,36 @@ window.__ModuleLoader__.load({
             else setErr((j && j.error) || 'config failed');
           }).catch(function (e) { setErr(String(e && e.message ? e.message : e)); })
             .then(function () { busyRef.current = false; setBusy(false); });
+        }
+
+        function injectCore() {
+          if (busyRef.current) return;
+          busyRef.current = true;
+          setCoreBusy(true);
+          setCoreErr('');
+          setCoreMsg('');
+          fetch('/api/dsh-mt-perf/core-patch/apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+          }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.ok) {
+              var cp = j.corePatch || j.status || null;
+              if (cp) {
+                setData(function (prev) { if (!prev) return prev; var next = Object.assign({}, prev); next.corePatch = cp; return next; });
+              }
+              setCoreMsg(j.alreadyInjected ? t('coreAlready') : t('coreInjectSuccess'));
+              setCoreErr('');
+            } else {
+              if (j && j.corePatch) {
+                var cpErr = j.corePatch;
+                setData(function (prev) { if (!prev) return prev; var next = Object.assign({}, prev); next.corePatch = cpErr; return next; });
+              }
+              setCoreErr(j && j.code === 'UNSUPPORTED_VERSION' ? t('coreUnsupported') : interpolate(t('coreInjectFailed'), { error: (j && j.error) || 'unknown error' }));
+            }
+          }).catch(function (e) {
+            setCoreErr(interpolate(t('coreInjectFailed'), { error: String(e && e.message ? e.message : e) }));
+          }).then(function () { busyRef.current = false; setCoreBusy(false); });
         }
 
         function flipHost(key) {
@@ -3082,6 +3147,12 @@ window.__ModuleLoader__.load({
         var st = data.settings || {};
         var summary = lazySummary();
         var adaptiveView = feat.adaptive ? feat.adaptive.snapshot() : feat.adaptiveLastStats;
+        var cp = data.corePatch || null;
+        var coreStateKey = 'coreState_' + ((cp && cp.state) || 'unavailable');
+        var coreStateText = t(coreStateKey);
+        if (coreStateText === coreStateKey) coreStateText = String((cp && cp.state) || 'unavailable');
+        var coreStateColor = cp && cp.state === 'injected' ? '#34d399' : (cp && (cp.state === 'unknown' || cp.state === 'unavailable')) ? '#f59e0b' : null;
+        var coreCanClick = !!(cp && cp.supported && cp.canApply) && !coreBusy && !busy;
 
         return h('div', { style: { padding: '4px 2px', maxWidth: '820px' } },
           h('div', { style: h2 }, t('title')),
@@ -3119,6 +3190,19 @@ window.__ModuleLoader__.load({
             h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
               h('button', { style: btn, disabled: busy, onClick: function () { postConfig({ warmupNow: true }); } }, t('warmupNow')),
               h('button', { style: btn, disabled: busy, onClick: function () { setTick(tick + 1); fetch('/api/dsh-mt-perf/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok !== false) { setData(j); setErr(''); } else setErr(t('hostUnavailable')); }).catch(function () {}); } }, t('refresh')))),
+
+          h('div', { style: card },
+            h('div', { style: h3 }, t('coreOptions')),
+            h('div', { style: { fontSize: '12.5px', lineHeight: '1.7', opacity: 0.86, marginBottom: '8px' } }, t('coreDesc')),
+            h('div', { style: row }, h('span', { style: k }, t('coreStateLabel')), h('span', { style: Object.assign({}, v, coreStateColor ? { color: coreStateColor } : null) }, coreStateText)),
+            cp && cp.error ? h('div', { style: { color: '#f59e0b', fontSize: '12px', marginTop: '4px' } }, String(cp.error)) : null,
+            cp && cp.asarBytes ? h('div', { style: { fontSize: '12px', opacity: 0.72, marginTop: '4px' } }, interpolate(t('coreSize'), { size: fmtMb(cp.asarBytes) })) : null,
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px', flexWrap: 'wrap' } },
+              h('button', { style: Object.assign({}, btn, coreCanClick ? { background: 'var(--dsw-alias-brand-primary, #4f8cff)', borderColor: 'transparent', color: '#fff', fontWeight: 600 } : null), disabled: !coreCanClick, onClick: injectCore }, coreBusy ? t('coreInjecting') : t('coreInject'))),
+            coreMsg ? h('div', { style: { color: '#34d399', fontSize: '12.5px', marginTop: '8px', lineHeight: '1.6' } }, coreMsg) : null,
+            coreErr ? h('div', { style: { color: '#f87171', fontSize: '12.5px', marginTop: '8px', lineHeight: '1.6' } }, coreErr) : null,
+            cp && cp.record && cp.record.backupPath ? h('div', { style: { fontSize: '11.5px', opacity: 0.62, marginTop: '6px', wordBreak: 'break-all' } }, interpolate(t('coreBackup'), { path: cp.record.backupPath })) : null,
+            !cp || !cp.supported ? h('div', { style: { color: '#f59e0b', fontSize: '12px', marginTop: '6px', lineHeight: '1.6' } }, t('coreUnsupported')) : null),
 
           h('div', { style: card },
             h('div', { style: h3 }, t('clientOptions')),

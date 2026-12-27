@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "多线程性能优化",
-    "description": "DeepSeek Harness 性能优化插件：把 sessionQuery.readEvent 从整会话 structuredClone 改为仅克隆目标事件窗口；按可用 CPU 拓扑创建后台 worker 线程池并行预热大会话日志；按交互压力调度流式更新，积压帧按帧对齐有界切片排空；隔离轻量诊断与重型深探针。",
-    "detail": "docs/release-notes-1.0.5.md"
+    "description": "DeepSeek Harness 性能优化插件：把 sessionQuery.readEvent 从整会话 structuredClone 改为仅克隆目标事件窗口；按可用 CPU 拓扑创建后台 worker 线程池并行预热大会话日志；按交互压力调度流式更新，积压帧按帧对齐有界切片排空；设置页可一键注入核心加速补丁（窗口化历史跳转、历史 Markdown 脱水合、懒挂载、流式合批），并隔离轻量诊断与重型深探针。",
+    "detail": "docs/release-notes-1.0.6.md"
   }
 }

@@ -1,0 +1,3 @@
+# Patched DSH client bundles are hash-pinned binary-like assets: never convert line endings.
+lib/core-bundles/** -text -diff
+lib/vendor/asar/** -text

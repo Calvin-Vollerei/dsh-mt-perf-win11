@@ -31,10 +31,11 @@ import {
 import { READ_META, tryReadLiveEvent } from './lib/fast-read.js';
 import { WorkerPool } from './lib/worker-pool.js';
 import { createWarmup } from './lib/warmup.js';
+import { createCorePatcher } from './lib/core-patch.js';
 
 export const name = 'dsh-mt-perf-win11';
 export const inject = ['sessionQuery', 'sessions'];
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
 
@@ -60,6 +61,7 @@ export function apply(ctx, rowConfig = {}) {
   if (target[INSTALLED] === true) return;
 
   let settings = loadSettings(rowConfig);
+  const corePatcher = createCorePatcher({ dataDir: DATA_DIR, version: VERSION });
   const startedAt = Date.now();
   const state = {
     topology: detectTopologySync(),
@@ -287,9 +289,10 @@ export function apply(ctx, rowConfig = {}) {
       },
       workerPool: p ? p.stats : null,
       warmup: warmup.status(),
+      corePatch: corePatcher.status(),
       routesRegistered,
       clientReport: state.clientReport,
-  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush'] },
+  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush', 'corePatchStatus', 'applyCorePatch', 'restoreCorePatch'] },
     };
   }
 
@@ -343,6 +346,17 @@ export function apply(ctx, rowConfig = {}) {
       const ok = warmup.trigger();
       scheduleFlush(100);
       return { ok, phase: warmup.status().phase };
+    },
+    corePatchStatus: () => corePatcher.status(true),
+    applyCorePatch: async () => {
+      const result = await corePatcher.apply();
+      scheduleFlush(100);
+      return result;
+    },
+    restoreCorePatch: async () => {
+      const result = await corePatcher.restore();
+      scheduleFlush(100);
+      return result;
     },
     flush: () => flushStatus(),
     describeTopology: () => describeTopology(state.topology),
@@ -436,6 +450,36 @@ export function apply(ctx, rowConfig = {}) {
         ['/api/dsh-mt-perf/status', statusHandler],
         ['/api/dsh-mt-perf/config', configHandler],
         ['/api/dsh-mt-perf/client-report', clientReportHandler],
+        ['/api/dsh-mt-perf/core-patch/status', async () => Response.json({ ok: true, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } })],
+        ['/api/dsh-mt-perf/core-patch/apply', async () => {
+          try {
+            const result = await corePatcher.apply();
+            scheduleFlush(100);
+            return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
+          } catch (error) {
+            return Response.json({
+              ok: false,
+              error: String(error && error.message ? error.message : error),
+              code: error && error.code ? error.code : 'APPLY_FAILED',
+              detail: error && error.detail ? error.detail : null,
+              corePatch: corePatcher.status(true),
+            }, { headers: { 'cache-control': 'no-store' } });
+          }
+        }],
+        ['/api/dsh-mt-perf/core-patch/restore', async () => {
+          try {
+            const result = await corePatcher.restore();
+            scheduleFlush(100);
+            return Response.json({ ...result, corePatch: corePatcher.status(true) }, { headers: { 'cache-control': 'no-store' } });
+          } catch (error) {
+            return Response.json({
+              ok: false,
+              error: String(error && error.message ? error.message : error),
+              code: error && error.code ? error.code : 'RESTORE_FAILED',
+              corePatch: corePatcher.status(true),
+            }, { headers: { 'cache-control': 'no-store' } });
+          }
+        }],
       ];
       for (const [path, handler] of routes) {
         try {
