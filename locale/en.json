@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Multithread performance",
-    "description": "DeepSeek Harness performance plugin: windows sessionQuery.readEvent to clone only the requested event slice instead of the whole live session; runs a topology-aware background worker pool to warm large session logs; smooths stream updates under interaction pressure and isolates lightweight diagnostics from the heavy deep probe.",
-    "detail": "docs/release-notes-1.0.2.md"
+    "description": "DeepSeek Harness performance plugin: windows sessionQuery.readEvent to clone only the requested event slice instead of the whole live session; runs a topology-aware background worker pool to warm large session logs; smooths stream updates under interaction pressure with bounded frame-aligned slice draining; isolates lightweight diagnostics from the heavy deep probe.",
+    "detail": "docs/release-notes-1.0.5.md"
   }
 }

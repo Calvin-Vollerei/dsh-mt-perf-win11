@@ -2,9 +2,9 @@
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.2`）。
+面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.5`）。
 
-本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏，并在页面隐藏时暂停无效的渲染调度。所有改动均通过 DSH 的插件、服务和客户端扩展点接入，不修改 DSH 内置文件。
+本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。所有改动均通过 DSH 的插件、服务和客户端扩展点接入，不修改 DSH 内置文件。
 
 ## 1. 优化内容
 
@@ -41,13 +41,16 @@ DSH 的 `ctx.sessionQuery.readEvent` 只需要目标事件及有限上下文，�
 - 原始 JSON 文本与原始 socket 保持不变，不合并、不重排、不改协议序号，释放时仍交给 DSH 自己的校验与状态机；
 - 通过 LoAF / longtask、Event Timing、rAF 间隔、同步 flush 耗时与 DOM 规模估算压力，在 `calm / guarded / critical` 间调整静默窗、最大扣留时间与空闲合批窗口；
 - 队列有帧数与字节上限，超过上限先冲刷旧批；交互停止后尽快释放。
+- **分帧有界切片排空（1.0.5）**：积压达到 `sliceThresholdFrames`（默认 48 帧）或 `sliceThresholdBytes`（默认 65536 字节）时，按 rAF 对齐切片排空，每片最多 `sliceMaxFrames`（默认 24）帧、至少 `sliceMinFrames`（默认 4）帧、同步预算 `sliceBudgetMs`（默认 6ms），预算用尽即让出到下一帧；切片期间仍维持 `maxFrames`/`maxBytes` 硬上限与 FIFO 顺序，barrier 到来先同步冲刷已暂存帧。
+- **准确字节计量与严格 streamId 解析（1.0.5）**：队列字节按真实 UTF-8 计算（无 TextEncoder 时取每码元 3 字节上界），中文/表情帧不再被低估；streamId 只接受 DSH mux 正常序列化顺序的 `item/end/error` 顶层前缀，其它形式一律 null 走整队 barrier，不在超大非 chunk 帧上做全串扫描或 `JSON.parse`。
+- **低频采样与空闲即停（1.0.5）**：rAF 帧间隔监视器只在仍有暂存帧时运行；DOM 体积采样间隔由 `sizeSampleMs` 控制（默认 15000ms，最小 1000ms）；`sizeSampleMs`、`sliceThresholdFrames`、`sliceThresholdBytes`、`sliceMaxFrames`、`sliceMinFrames`、`sliceBudgetMs` 可通过 `localStorage["dsh-mt-perf-win11:client"]` 调整。
 
 关闭方式：设置页「交互优先自适应调度」复选框，或 `localStorage["dsh-mt-perf-win11:client"]` 中设 `interactiveScheduler:false` 后刷新，即可恢复原始 mux 实例方法。
 
 ### 1.4 渲染端轻量减负
 
 - 页面隐藏时暂停挂起的 `requestAnimationFrame`，在 `visibilitychange` 回到前台时一次性冲刷；
-- **1.0.2 变更**：移除了会改变长列表离屏布局的实验性 `content-visibility:auto` 方案及其预取观察器。该实验可能让离屏行测量为 0 高度并在滚动时触发布局抖动，升级后即使旧配置里仍保存 `lazyList:true` 也会被强制关闭；
+- **自 1.0.2 起的修复（1.0.5 沿用）**：移除了会改变长列表离屏布局的实验性 `content-visibility:auto` 方案及其预取观察器。该实验可能让离屏行测量为 0 高度并在滚动时触发布局抖动，升级后即使旧配置里仍保存 `lazyList:true` 也会被强制关闭；
 - 渲染端只做与 DSH 页面生命周期相关的调度与清理，卸载或关闭开关时恢复原始函数。
 
 ### 1.5 设置页与状态
@@ -103,11 +106,11 @@ Host 路由：
 
 ```text
 node scripts/check.mjs     # 全部 JS/MJS 语法检查
-node --test test/          # 38 项单元测试
+node --test test/          # 49 项单元测试
 node test/bench-fast-read.mjs   # 合成基准
 ```
 
-单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈以及页面隐藏/卸载恢复。
+单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈、页面隐藏/卸载恢复，以及大积压分帧切片排空、切片期间硬上限与 barrier、空闲即停监视 rAF、DOM 体积采样节流、streamId 严格解析、中文/表情 UTF-8 字节计量与切片期间 FIFO。
 
 ## 5. 边界与回滚
 

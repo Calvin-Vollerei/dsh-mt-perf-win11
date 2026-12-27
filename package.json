@@ -1,7 +1,7 @@
 {
   "name": "dsh-mt-perf-win11",
-  "version": "1.0.2",
-  "description": "DSH 性能优化插件 V1.0.2：窗口化 readEvent、后台预热 worker 池与交互优先自适应流调度，并隔离轻量诊断与重型深探针。",
+  "version": "1.0.5",
+  "description": "DSH 性能优化插件 V1.0.5：窗口化 readEvent、后台预热 worker 池、交互优先自适应流调度与分帧有界排空，并隔离轻量诊断与重型深探针。",
   "type": "module",
   "main": "index.js",
   "repository": {

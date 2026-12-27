@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.2';
+    var VERSION = '1.0.5';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -189,7 +189,15 @@ window.__ModuleLoader__.load({
       sizeNodesLow: 4500,
       sizeNodesHigh: 18000,
       sizeBiasMax: 0.32,
-      pointerScrollIntentMs: 900
+      pointerScrollIntentMs: 900,
+      // Harmony-style bounded work slicing: large backlogs are drained across
+      // frame-aligned slices (budget in ms and frames) instead of one sync burst.
+      sliceThresholdFrames: 48,
+      sliceThresholdBytes: 65536,
+      sliceMaxFrames: 24,
+      sliceMinFrames: 4,
+      sliceBudgetMs: 6,
+      sizeSampleMs: 15000
     };
     var ADAPTIVE_FOLLOW = 'session/follow';
 
@@ -213,14 +221,14 @@ window.__ModuleLoader__.load({
         && typeof frame.index === 'number' && Number.isFinite(frame.index);
     }
     function adaptiveExtractStreamId(raw) {
-      // Mux text frames are JSON objects; this fast prefix covers the normal
-      // serializer order. Fall back to a full parse for reordered/unknown frames.
-      var match = /^\{"type":"(?:item|end|error)","streamId":"([^"]+)"/.exec(raw);
-      if (match) return match[1];
-      try {
-        var outer = JSON.parse(raw);
-        return outer && typeof outer.streamId === 'string' ? outer.streamId : null;
-      } catch (e) { return null; }
+      // Only trust the known top-level serializer prefix produced by the DSH mux
+      // for item/end/error envelopes. Anything else (reordered keys, a nested
+      // streamId inside payload, an unknown type or malformed text) returns null
+      // and is handled as a full barrier (flushAll), which is order-safe. Never
+      // scan the whole frame for the first "streamId" substring and never
+      // JSON.parse here: non-chunk frames such as snapshots can be multi-MB.
+      var match = /^\{"type":"(?:item|end|error)","streamId":"([^"]{1,128})"[,}]/.exec(raw);
+      return match ? match[1] : null;
     }
 
     function adaptiveCreatePolicy(overrides, nowFn) {
@@ -359,6 +367,7 @@ window.__ModuleLoader__.load({
         savedReceive: null, savedSend: null, receiveDesc: null, sendDesc: null,
         wrappedReceive: null, wrappedSend: null,
         idleTimer: null, valveTimer: null, batchTimer: null, drainTimer: null, rafId: null,
+        sliceRaf: null, sliceTimer: null, sliceReason: null,
         listeners: [], observers: [], unsubGeneration: null,
         lastActivityAt: -Infinity, scrollIntentUntil: -Infinity, lastSizeAt: -Infinity,
         lastRafAt: 0, rafSupported: null, loafSupported: false, fallbackLongTask: false,
@@ -369,7 +378,7 @@ window.__ModuleLoader__.load({
         installed: false, enabled: false, active: false, recovering: false,
         framesIn: 0, chunksIn: 0, deferredFrames: 0, flushedFrames: 0, passthroughFrames: 0,
         barrierFrames: 0, barrierFlushes: 0, malformedFrames: 0, oversizedFrames: 0,
-        queueCaps: 0, flushErrors: 0, batches: 0,
+        queueCaps: 0, flushErrors: 0, batches: 0, slices: 0, maxSliceFrames: 0,
         queuedFrames: 0, queuedBytes: 0, maxQueueFrames: 0, maxQueueBytes: 0,
         maxObservedDelayMs: 0, maxSyncFlushMs: 0,
         pinnedExistingStreams: 0, activeTransitions: 0,
@@ -414,12 +423,24 @@ window.__ModuleLoader__.load({
           state[name] = null;
         }
       }
+      function clearSlice() {
+        if (state.sliceRaf != null) {
+          try { cancelRaf(state.sliceRaf); } catch (e) { void e; }
+          state.sliceRaf = null;
+        }
+        if (state.sliceTimer != null) {
+          try { clearT(state.sliceTimer); } catch (e) { void e; }
+          state.sliceTimer = null;
+        }
+        state.sliceReason = null;
+      }
       function clearTimers() {
         clearTimer('idleTimer'); clearTimer('valveTimer'); clearTimer('batchTimer'); clearTimer('drainTimer');
+        clearSlice();
       }
       function updateSizeBias(force) {
         var t = now();
-        if (!force && t - state.lastSizeAt < 1600) return;
+        if (!force && t - state.lastSizeAt < Math.max(1000, Number(cfg.sizeSampleMs) || 15000)) return;
         state.lastSizeAt = t;
         try {
           var doc = getDocument();
@@ -432,7 +453,9 @@ window.__ModuleLoader__.load({
       }
       function ensureRaf() {
         if (state.rafId != null || disposed || !state.enabled) return;
-        if (!state.active && state.pending.length === 0) return;
+        // Only run the frame-gap monitor while deferred frames actually exist.
+        // Previously this kept a 60fps rAF loop alive for the whole activity window.
+        if (state.pending.length === 0) return;
         state.monitored = true;
         try {
           state.rafId = raf(onRaf);
@@ -442,7 +465,7 @@ window.__ModuleLoader__.load({
         }
       }
       function stopRafIfIdle() {
-        if (state.active || state.pending.length > 0 || state.rafId == null) return;
+        if (state.pending.length > 0 || state.rafId == null) return;
         try { cancelRaf(state.rafId); } catch (e) { void e; }
         state.rafId = null;
         state.monitored = false;
@@ -465,7 +488,7 @@ window.__ModuleLoader__.load({
         }
         state.lastRafAt = t;
         void ts;
-        if (state.active || state.pending.length > 0) ensureRaf();
+        if (state.pending.length > 0) ensureRaf();
         else { state.monitored = false; state.lastRafAt = 0; }
       }
       function handleJank(entry, kind) {
@@ -634,14 +657,15 @@ window.__ModuleLoader__.load({
         state.active = false;
         stats.active = false;
         if (state.pending.length > 0) {
-          flushAll('idle');
-          schedulePendingState();
+          drainPending('idle');
+          if (state.pending.length > 0 && state.sliceRaf == null && state.sliceTimer == null) schedulePendingState();
         } else {
           stopRafIfIdle();
         }
       }
       function armValve(delayOverride) {
         if (disposed || !state.enabled || state.pending.length === 0) return;
+        if (state.sliceRaf != null || state.sliceTimer != null) return;
         if (state.valveTimer != null) {
           if (delayOverride == null) return;
           clearTimer('valveTimer');
@@ -658,14 +682,14 @@ window.__ModuleLoader__.load({
         state.valveTimer = null;
         if (disposed || !state.enabled || state.pending.length === 0) return;
         refreshParams();
-        flushAll('max-age');
-        if (state.pending.length > 0) schedulePendingState();
+        drainPending('max-age');
+        if (state.pending.length > 0 && state.sliceRaf == null && state.sliceTimer == null) schedulePendingState();
       }
       function onBatchTimer() {
         state.batchTimer = null;
         if (disposed || !state.enabled || state.active || state.pending.length === 0) return;
         refreshParams();
-        flushAll('batch');
+        drainPending('batch');
       }
       function scheduleDrain(delay) {
         if (disposed || !state.enabled || state.active || state.pending.length === 0) return;
@@ -676,10 +700,11 @@ window.__ModuleLoader__.load({
         state.drainTimer = null;
         if (disposed || !state.enabled || state.active || state.pending.length === 0) return;
         refreshParams();
-        flushAll('drain');
+        drainPending('drain');
       }
       function schedulePendingState() {
         if (!state.enabled || disposed) return;
+        if (state.sliceRaf != null || state.sliceTimer != null) return;
         if (state.pending.length === 0) {
           clearTimer('valveTimer'); clearTimer('batchTimer'); clearTimer('drainTimer');
           stats.recovering = false;
@@ -707,7 +732,90 @@ window.__ModuleLoader__.load({
         var delay = now() - entry.at;
         if (delay > stats.maxObservedDelayMs) stats.maxObservedDelayMs = Math.round(delay * 10) / 10;
       }
+      function pendingIsLarge() {
+        return state.pending.length > cfg.sliceThresholdFrames
+          || state.pendingBytes > cfg.sliceThresholdBytes;
+      }
+      function scheduleSlice() {
+        if (disposed || !state.enabled || state.pending.length === 0) return;
+        if (state.sliceRaf != null || state.sliceTimer != null) return;
+        var run = function () {
+          state.sliceRaf = null;
+          state.sliceTimer = null;
+          runSlice();
+        };
+        try {
+          var doc = getDocument();
+          if (doc && doc.hidden) state.sliceTimer = setT(run, 0);
+          else state.sliceRaf = raf(run);
+        } catch (e) {
+          state.sliceTimer = setT(run, 0);
+        }
+      }
+      // Budgeted drain: deliver at most sliceMaxFrames frames or sliceBudgetMs of
+      // synchronous work per rAF-aligned slice, then yield. Order is preserved and
+      // the queue remains the single source of truth, so barriers can still flush
+      // everything synchronously before themselves.
+      function runSlice() {
+        if (disposed || !state.enabled || state.flushing || state.pending.length === 0) {
+          if (state.pending.length === 0) { stats.recovering = false; stopRafIfIdle(); }
+          return 0;
+        }
+        var reason = state.sliceReason || 'slice';
+        var batch = state.pending;
+        var startedAt = now();
+        var maxFrames = Math.max(1, Math.round(Number(cfg.sliceMaxFrames) || 24));
+        var minFrames = Math.min(maxFrames, Math.max(1, Math.round(Number(cfg.sliceMinFrames) || 4)));
+        var budgetMs = Math.max(1, Number(cfg.sliceBudgetMs) || 6);
+        var delivered = 0;
+        var bytes = 0;
+        var failed = false;
+        state.flushing = true;
+        state.sliceReason = null;
+        try {
+          while (delivered < batch.length) {
+            deliverEntry(batch[delivered]);
+            bytes += batch[delivered].bytes || 0;
+            delivered += 1;
+            if (delivered >= minFrames && (delivered >= maxFrames || (now() - startedAt) >= budgetMs)) break;
+          }
+          recordFlush(reason, delivered, startedAt, batch.length);
+        } catch (err) {
+          failed = true;
+          stats.flushErrors += 1;
+          stats.lastError = String(err && err.message ? err.message : err);
+        } finally {
+          state.flushing = false;
+        }
+        state.pending = delivered > 0 ? batch.slice(delivered) : batch;
+        state.pendingBytes = Math.max(0, state.pendingBytes - bytes);
+        stats.slices += 1;
+        if (delivered > stats.maxSliceFrames) stats.maxSliceFrames = delivered;
+        stats.queuedFrames = state.pending.length;
+        stats.queuedBytes = state.pendingBytes;
+        stats.recovering = state.pending.length > 0 && !state.active;
+        if (state.pending.length > 0 && !failed) {
+          state.sliceReason = reason;
+          scheduleSlice();
+        } else if (state.pending.length > 0) {
+          schedulePendingState();
+        } else {
+          stats.recovering = false;
+          stopRafIfIdle();
+        }
+        return delivered;
+      }
+      function drainPending(reason) {
+        if (pendingIsLarge()) {
+          clearTimer('batchTimer'); clearTimer('drainTimer'); clearTimer('valveTimer');
+          state.sliceReason = reason;
+          scheduleSlice();
+          return 0;
+        }
+        return flushAll(reason);
+      }
       function flushAll(reason) {
+        clearSlice();
         clearTimer('batchTimer'); clearTimer('drainTimer'); clearTimer('valveTimer');
         if (state.flushing || state.pending.length === 0 || disposed) return 0;
         var batch = state.pending;
@@ -774,6 +882,7 @@ window.__ModuleLoader__.load({
           } else rest.push(entry);
         }
         if (selected.length === 0) return 0;
+        clearSlice();
         clearTimer('valveTimer'); clearTimer('batchTimer'); clearTimer('drainTimer');
         state.pending = rest;
         state.pendingBytes = Math.max(0, state.pendingBytes - selectedBytes);
@@ -804,8 +913,13 @@ window.__ModuleLoader__.load({
         return delivered;
       }
       function byteLengthOf(raw) {
-        if (!encoder) return raw.length * 2;
-        try { return encoder.encode(raw).byteLength; } catch (e) { return raw.length * 2; }
+        // Accurate UTF-8 byte count for maxBytes/sliceThresholdBytes. Do not use
+        // raw.length: it undercounts CJK/emoji by 2-3x and silently relaxes the
+        // queue memory caps.
+        if (encoder) {
+          try { return encoder.encode(raw).byteLength; } catch (e) { /* fall through */ }
+        }
+        return raw.length * 3; // safe UTF-8 upper bound per UTF-16 code unit
       }
       function deliverBarrier(socket, data, raw, streamId) {
         stats.barrierFrames += 1;
@@ -847,7 +961,7 @@ window.__ModuleLoader__.load({
         }
         stats.chunksIn += 1;
         var t = now();
-        if (t - state.lastSizeAt > 1600) updateSizeBias(false);
+        if (t - state.lastSizeAt > Math.max(1000, Number(cfg.sizeSampleMs) || 15000)) updateSizeBias(false);
         var p = refreshParams(t);
         if (!state.active && state.pending.length === 0 && !state.flushing && p.batchMs < 4) {
           stats.passthroughFrames += 1;
@@ -862,7 +976,15 @@ window.__ModuleLoader__.load({
         }
         if (state.pending.length >= cfg.maxFrames || state.pendingBytes + bytes > cfg.maxBytes) {
           stats.queueCaps += 1;
-          flushAll('cap');
+          // Large backlogs are sliced across rAF frames instead of one sync burst.
+          // Hard caps at 2x maxFrames and 2x maxBytes keep memory bounded under a
+          // same-task flood while a sliced drain is pending.
+          if (state.sliceRaf != null || state.sliceTimer != null) {
+            if (state.pending.length >= cfg.maxFrames * 2
+              || state.pendingBytes + bytes > cfg.maxBytes * 2) flushAll('cap-hard');
+          } else {
+            drainPending('cap');
+          }
           if (state.flushing) return state.savedReceive.call(mux, socket, data);
         }
         var wasEmpty = state.pending.length === 0;
@@ -953,6 +1075,7 @@ window.__ModuleLoader__.load({
         state.active = false;
         stats.active = false;
         clearTimers();
+        state.sliceReason = null;
         if (state.rafId != null) {
           try { cancelRaf(state.rafId); } catch (e) { void e; }
           state.rafId = null;
@@ -3150,7 +3273,8 @@ window.__ModuleLoader__.load({
           defaults: ADAPTIVE_DEFAULTS,
           createPolicy: adaptiveCreatePolicy,
           createScheduler: adaptiveCreateScheduler,
-          isChunkEnvelope: adaptiveIsChunkEnvelope
+          isChunkEnvelope: adaptiveIsChunkEnvelope,
+          extractStreamId: adaptiveExtractStreamId
         },
         enumerable: false
       });
