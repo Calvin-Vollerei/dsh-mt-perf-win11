@@ -1,5 +1,5 @@
 // dsh-mt-perf-win11 — client (Web UI) half.
-// 1) Registers “设置 → 多线程性能” panel showing live Host stats (P/E topology, readEvent
+// 1) Registers “设置 → 多线程性能” panel showing live Host stats (CPU topology, readEvent
 //    fast-path wins, worker pool, warmup progress) and host/client switches via same-origin API.
 // 2) Optional lightweight renderer relief for very long conversations:
 //    - content-visibility:auto on long scroll-list items (>24 children), keeping last 4
@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.1';
+    var VERSION = '1.0.2';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     var zh = {
       title: '多线程性能',
-      subtitle: 'Intel 第 12 代及以后 CPU · Windows 11 · readEvent 窗口化快速路径',
+      subtitle: 'DeepSeek Harness 性能优化 · readEvent 窗口化快速路径',
       loading: '正在读取宿主状态…',
       hostUnavailable: '未取到宿主状态（插件可能尚未激活或已被禁用）。',
       topology: 'CPU 拓扑',
@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
       warmupLast: '上次耗时',
       hostOptions: 'Host 侧开关',
       fastReadToggle: 'readEvent 窗口化（消除整会话 structuredClone 冻结）',
-      workersToggle: '启用 P/E 核感知后台 worker 池',
+      workersToggle: '启用拓扑感知后台 worker 池',
       warmupToggle: '空闲时预热大会话日志到系统文件缓存',
       warmupNow: '立即预热',
       warmupTriggered: '已触发预热',
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
     };
     var en = {
       title: 'Multithread performance',
-      subtitle: 'Intel 12th Gen and newer CPUs · Windows 11 · windowed readEvent fast path',
+      subtitle: 'DeepSeek Harness performance · windowed readEvent fast path',
       loading: 'Loading host status…',
       hostUnavailable: 'Host status unavailable (plugin not active or disabled).',
       topology: 'CPU topology',
@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
       warmupLast: 'Last run',
       hostOptions: 'Host switches',
       fastReadToggle: 'Windowed readEvent (removes whole-session structuredClone freeze)',
-      workersToggle: 'Enable P/E-aware background worker pool',
+      workersToggle: 'Enable topology-aware background worker pool',
       warmupToggle: 'Warm large session logs into the OS file cache while idle',
       warmupNow: 'Warm now',
       warmupTriggered: 'Warmup triggered',
@@ -147,6 +147,10 @@ window.__ModuleLoader__.load({
           if (parsed && typeof parsed.interactiveScheduler === 'boolean') cfg.interactiveScheduler = parsed.interactiveScheduler;
         }
       } catch (e) { void e; }
+      // 1.0.2: the experimental content-visibility list path could report zero-height
+      // rows while offscreen and cause layout jitter during fast scrolling. Keep it off
+      // even when an older saved configuration still has lazyList:true.
+      cfg.lazyList = false;
       return cfg;
     }
     function saveClientCfg(cfg) {
@@ -2227,7 +2231,8 @@ window.__ModuleLoader__.load({
       }
       if (cmd.clientCfg && typeof cmd.clientCfg === 'object') {
         var next = Object.assign({}, feat.cfg);
-        if (typeof cmd.clientCfg.lazyList === 'boolean') next.lazyList = cmd.clientCfg.lazyList;
+        // 1.0.2: lazyList is retired and cannot be re-enabled at runtime.
+        next.lazyList = false;
         if (typeof cmd.clientCfg.pauseHiddenRaf === 'boolean') next.pauseHiddenRaf = cmd.clientCfg.pauseHiddenRaf;
         if (typeof cmd.clientCfg.interactiveScheduler === 'boolean') next.interactiveScheduler = cmd.clientCfg.interactiveScheduler;
         feat.cfg = next;
@@ -2809,12 +2814,8 @@ window.__ModuleLoader__.load({
       feat.applied = true;
       installStyle();
       installRafGate();
-      if (feat.cfg.lazyList) {
-        applyLazyList();
-        scheduleScan();
-      } else {
-        clearLists();
-      }
+      // 1.0.2: the experimental long-list content-visibility path is permanently off.
+      clearLists();
       applyAdaptiveFeature();
     }
 
@@ -2999,7 +3000,6 @@ window.__ModuleLoader__.load({
           h('div', { style: card },
             h('div', { style: h3 }, t('clientOptions')),
             h('label', { style: toggleLabel }, h('input', { type: 'checkbox', checked: !!clientCfg.interactiveScheduler, onChange: function () { flipClient('interactiveScheduler'); } }), h('span', null, t('adaptiveToggle'))),
-            h('label', { style: toggleLabel }, h('input', { type: 'checkbox', checked: !!clientCfg.lazyList, onChange: function () { flipClient('lazyList'); } }), h('span', null, t('lazyListToggle'))),
             h('label', { style: toggleLabel }, h('input', { type: 'checkbox', checked: !!clientCfg.pauseHiddenRaf, onChange: function () { flipClient('pauseHiddenRaf'); } }), h('span', null, t('pauseRafToggle'))),
             adaptiveView ? h('div', { style: { fontSize: '12px', opacity: 0.78, marginTop: '4px' } },
               adaptiveView.installError
@@ -3010,8 +3010,7 @@ window.__ModuleLoader__.load({
                   queued: adaptiveView.queuedFrames || adaptiveView.queued || 0,
                   batches: adaptiveView.batches || 0,
                   delay: Math.round(adaptiveView.maxObservedDelayMs || 0)
-                })) : null,
-            h('div', { style: { fontSize: '12px', opacity: 0.72, marginTop: '4px' } }, interpolate(t('lazyListActive'), { lists: summary.lists, items: summary.items }))),
+                })) : null),
 
           err ? h('div', { style: { color: '#f87171', fontSize: '12.5px', margin: '6px 0' } }, t('error') + ': ' + err) : null,
           h('div', { style: { fontSize: '12px', opacity: 0.65, lineHeight: '1.7' } }, t('note')));

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Multithread performance (Intel 12th Gen+ / Win11)",
-    "description": "Performance plugin for DeepSeek Harness on Windows 11 with Intel 12th Gen and newer CPUs (with P/E hybrid topology detection): makes sessionQuery.readEvent clone only the requested event window instead of the whole session, removing 0.5–2 s Host freezes; runs a P/E-core-aware background worker pool for large session warmup; includes a live settings panel and long-conversation render savings.",
-    "detail": "docs/DETAIL.md"
+    "title": "Multithread performance",
+    "description": "DeepSeek Harness performance plugin: windows sessionQuery.readEvent to clone only the requested event slice instead of the whole live session; runs a topology-aware background worker pool to warm large session logs; smooths stream updates under interaction pressure and isolates lightweight diagnostics from the heavy deep probe.",
+    "detail": "docs/release-notes-1.0.2.md"
   }
 }

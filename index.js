@@ -7,9 +7,9 @@
 // (measured 0.5–2.26 s on 20k-event / 100 MB sessions). This plugin wraps readEvent with
 // a bounded live-session fast path that only clones the requested window.
 //
-// In addition it builds a small hybrid-core-aware worker pool (E-core-count background
-// workers on Intel 12th Gen and newer CPUs + Windows 11) to scan and warm large cold session logs off
-// the main thread, and exposes a settings page for toggles + live measurements.
+// In addition it builds a small topology-aware worker pool to scan and warm large
+// cold session logs off the main thread, and exposes a settings page for toggles
+// and live measurements.
 
 import { performance } from 'node:perf_hooks';
 import os from 'node:os';
@@ -34,7 +34,7 @@ import { createWarmup } from './lib/warmup.js';
 
 export const name = 'dsh-mt-perf-win11';
 export const inject = ['sessionQuery', 'sessions'];
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
 
