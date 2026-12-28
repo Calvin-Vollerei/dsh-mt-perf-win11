@@ -3201,7 +3201,7 @@ window.__ModuleLoader__.load({
             coreMsg ? h('div', { style: { color: '#34d399', fontSize: '12.5px', marginTop: '8px', lineHeight: '1.6' } }, coreMsg) : null,
             coreErr ? h('div', { style: { color: '#f87171', fontSize: '12.5px', marginTop: '8px', lineHeight: '1.6' } }, coreErr) : null,
             cp && cp.record && cp.record.backupPath ? h('div', { style: { fontSize: '11.5px', opacity: 0.62, marginTop: '6px', wordBreak: 'break-all' } }, interpolate(t('coreBackup'), { path: cp.record.backupPath })) : null,
-            !cp || !cp.supported ? h('div', { style: { color: '#f59e0b', fontSize: '12px', marginTop: '6px', lineHeight: '1.6' } }, t('coreUnsupported')) : null),
+            cp && cp.ok && !cp.supported ? h('div', { style: { color: '#f59e0b', fontSize: '12px', marginTop: '6px', lineHeight: '1.6' } }, t('coreUnsupported')) : null),
 
           h('div', { style: card },
             h('div', { style: h3 }, t('clientOptions')),
