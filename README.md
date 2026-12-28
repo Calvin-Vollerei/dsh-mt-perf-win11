@@ -81,16 +81,16 @@ DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 �
 - 自适应调度压力、模式、排队帧数、批次数与最大观测延迟；
 - 各 Host / 客户端开关与「立即预热」。
 
-状态每 2 秒原子写入 `~/.dsh/dsh-mt-perf-win11/status.json`；配置保存在同一目录的 `config.json`，仅接受白名单键。
+状态每 2 秒原子写入 `~/.dsh/dsh-mt-perf-win11/status.json`；配置保存在同一目录的 `config.json`，仅接受 `DEFAULTS` 中的白名单键（经 API 仅可更新其中子集，见 §3）。
 
 Host 路由：
 
 - `GET|POST /api/dsh-mt-perf/status` → 当前状态 JSON；
-- `POST /api/dsh-mt-perf/config` → 更新白名单配置并即时应用；`{ "warmupNow": true }` 立即预热；
-- `POST /api/dsh-mt-perf/client-report` → 可选的渲染端轻量诊断上报。
+- `GET|POST /api/dsh-mt-perf/config` → 更新白名单配置并即时应用；`{ "warmupNow": true }` 立即预热；
+- `GET|POST /api/dsh-mt-perf/client-report` → 可选的渲染端轻量诊断上报。
 - `GET /api/dsh-mt-perf/core-patch/status` → 核心补丁状态（注入/未注入/不兼容/不可用、asar 路径/大小、备份记录）及一次性 `intentToken`；
 - `POST /api/dsh-mt-perf/core-patch/apply` → 仅供设置页按钮调用；必须带 `x-dsh-mt-perf-core-intent` 一次性请求头，且只接受同源 POST，自带版本校验/备份/自检/回滚；不暴露在 `globalThis` 插件 API 或 `ctx.provide` 上；
-- `POST /api/dsh-mt-perf/core-patch/restore` → 同一保护下的从最近备份还原（供手动回滚）；不会通过公开插件 API 暴露。
+- `POST /api/dsh-mt-perf/core-patch/restore` → 同一保护下的从最近备份还原（供手动回滚）；使用前请先完全退出 DSH，接口不会结束运行中的进程；不会通过公开插件 API 暴露。
 
 ### 1.7 诊断分层
 
@@ -123,6 +123,8 @@ Host 路由：
 | `interactiveScheduler`（客户端） | `true` | 交互优先自适应流调度开关 |
 | `pauseHiddenRaf`（客户端） | `true` | 页面隐藏时暂停 rAF |
 
+其中 `fastReadEvent`、`workers`、`warmupEnabled`、`maxBackgroundWorkers`、`warmupDelayMs`、`warmupMaxSessions`、`warmupMaxBytes`、`warmupMinBytes` 可经 `POST /api/dsh-mt-perf/config` 更新；其余键仅可通过 `config.json` 或插件 row config 设置。
+
 ## 4. 验证
 
 ```text
@@ -138,8 +140,8 @@ node test/bench-fast-read.mjs   # 合成基准
 - 快速路径只覆盖实时会话的 `readEvent`；冷会话与持久化读取仍走 DSH 原始实现。
 - 若 DSH 内部 API 变更，包装器异常时会自动回退原始 `readEvent` 并计入 `errors`。
 - 自适应调度只延后可暂存的瞬态流帧，不改变协议顺序与持久化语义；遇到布局或交互异常可在设置页关闭对应开关。
-- 回滚：在设置页关闭各项开关；禁用整个插件；或从 profile 移除 `dsh-mt-perf-win11` bundle 并删除 `~/.dsh/dsh-mt-perf-win11`。停用时所有被包装的方法恢复原始实现。
-- 核心补丁回滚：若已注入核心补丁，需用 `~/.dsh/dsh-mt-perf-win11/core-backups/` 中记录的备份覆盖回 `resources/app.asar`，再完全退出并重启 DSH；仅卸载插件不会还原核心 `app.asar`。
+- 回滚：在设置页关闭各项开关；禁用整个插件；或从 profile 移除 `dsh-mt-perf-win11` bundle 并删除 `~/.dsh/dsh-mt-perf-win11`。停用时所有被包装的方法恢复原始实现。以上操作不会还原已注入的核心 `app.asar`，核心补丁需按下一项单独还原。
+- 核心补丁回滚：若已注入核心补丁，先完全退出 DSH，再用 `~/.dsh/dsh-mt-perf-win11/core-backups/` 中记录的备份覆盖回 `resources/app.asar`，最后重新启动 DSH；仅卸载插件不会还原核心 `app.asar`。
 
 ## 6. 许可证
 

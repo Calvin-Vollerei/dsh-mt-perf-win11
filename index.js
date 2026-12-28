@@ -297,7 +297,7 @@ let coreIntentToken = randomBytes(24).toString('hex');
       corePatch: corePatcher.status(),
       routesRegistered,
       clientReport: state.clientReport,
-  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush', 'corePatchStatus'] },
+  api: { globalSymbol: String(API_KEY), methods: ['status', 'benchmarkRead', 'probeRead', 'warmupNow', 'reloadClient', 'setClientConfig', 'flush', 'corePatchStatus', 'describeTopology'] },
     };
   }
 
