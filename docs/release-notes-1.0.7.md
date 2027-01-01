@@ -1,19 +1,24 @@
-# dsh-mt-perf-win11 1.0.6
+# dsh-mt-perf-win11 1.0.7
 
 ## 本版定位
 
-1.0.6 是面向 DeepSeek Harness（DSH）的 Host + Client 双端性能优化版本，也是 1.0.5 之后的公开更新。相对 1.0.5，本版新增**设置页一键核心补丁注入**：用户在「设置 → 多线程性能 → DSH 核心加速补丁」点击「核心补丁注入」后，插件自动备份并修改用户安装的 DSH 的 `resources/app.asar`，把窗口化历史跳转、历史 Markdown 脱水合、折叠组懒挂载与流式批处理补丁写入 DSH 内置客户端，**完全退出并重启 DSH** 后即可明显改善大会话快速跳转早期轮次时的体验。
+1.0.7 是面向 DeepSeek Harness（DSH）的 Host + Client 双端性能优化版本，也是 1.0.6 之后的公开更新。相对 1.0.6，本版的核心变化是**将核心补丁适配到 DSH 0.4.1-alpha.1 核心 bundle**，并保留 1.0.6 引入的**设置页一键核心补丁注入**：用户在「设置 → 多线程性能 → DSH 核心加速补丁」点击「核心补丁注入」后，插件自动备份并修改用户安装的 DSH 的 `resources/app.asar`，把窗口化历史跳转、历史 Markdown 脱水合、折叠组懒挂载与流式批处理补丁写入 DSH 内置客户端，**完全退出并重启 DSH** 后即可明显改善大会话快速跳转早期轮次时的体验。
 
 常规 Host / Client 优化仍通过 DSH 插件、服务与客户端扩展点接入，不改 `app.asar`；**只有用户主动点击设置页「核心补丁注入」按钮后才会备份并修改 DSH 的 `resources/app.asar`**，注入后需完全退出并重启 DSH（修改前自动备份、写入或校验失败时尝试从备份恢复，未适配的核心版本拒绝注入）。
 
-## 1.0.6 预发布补丁修订
 
-- 支持范围统一声明为 **DSH 0.4.0-rc.1 及之后版本（本版本与后续更新版本）**，`engines.dsh` 为 `>=0.4.0-rc.1`；核心补丁当前针对已验证的 0.4.0-rc.1 核心 bundle，后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入。
-- 修正全部仍声称「不修改 / 不触碰 app.asar 或内置文件」的过时描述：常规优化不改 `app.asar`；仅用户点击设置页「核心补丁注入」按钮后备份并修改 `resources/app.asar`，完成后需完全退出并重启 DSH。
-- 收紧核心补丁触发面：从公开插件 API（`globalThis` 符号与 `ctx.provide`）移除 `applyCorePatch` / `restoreCorePatch`；HTTP `apply` / `restore` 改为仅接受 `POST`，`status` 仅接受 `GET`；`POST` 必须携带设置页在点击前取得的一次性 `x-dsh-mt-perf-core-intent` 请求头并通过同源校验，使用后立即轮换。
-- 文案去过度承诺：成功提示改为「请完全退出并重启 DSH 后生效」，回滚承诺改为「写入或校验失败时尝试从备份恢复」；`coreDesc` 说明大幅缓解大会话早期轮次跳转的高负载，不保证所有场景。
 
-## 1.0.6 新增：DSH 核心加速补丁注入
+## 1.0.7 更新：核心补丁适配 DSH 0.4.1-alpha.1
+
+- 核心补丁基线从 0.4.0-rc.1 更新为 **DSH 0.4.1-alpha.1** 的 4 个核心 bundle（`dsh-api-session-controller` 107,571 B / `fbc35c5b…`，`dsh-client-ui-chat` 584,284 B / `7f1ebfd0…`，`dsh-client-ui-conversation` 741,925 B / `14276c7d…`，`dsh-client-ui-renderer` 66,636 B / `ba425e8a…`）。
+- `sessionctrl`：在 0.4.1 新方法体上移植窗口化 `loadThrough`（500–1200 事件有界窗口）、`jumpCommit` 与 live tail 保留/自动回切，同时保留 0.4.1 的 `durableUsers`/`reconcileInbox` 统计，不重新引入已移除的 `observeSubmissionEvent`。
+- `chat`：重新应用折叠组懒挂载、flow-motion 批量测量/写入、P2-101..104，并补入 `HistoryMarkdownGate` 首帧 `useLayoutEffect` 同步水合与 800px 预取带。
+- `conversation`：重新应用窄 selector 订阅与 `settle-assistant` 逐帧提交，并补入 `frameToken/frameTimer` 80ms 定时兜底。
+- `renderer`：重新应用 slot/factory/scope 稳定订阅闭包。
+- 旧 0.4.0-rc.1 final 仅保留在 `legacyFinals` 供识别，不再作为可注入基线；未知核心 bundle 哈希仍按 fail-closed 拒绝写入。
+- `engines.dsh` 更新为 `>=0.4.1-alpha.1`；兼容说明与 `package.json`/`locale` 同步更新。
+
+## 1.0.6 新增（保留）：DSH 核心加速补丁注入
 
 ### 注入内容（4 个内置客户端 bundle）
 
@@ -31,7 +36,7 @@
 
 ### 安全与回滚
 
-- **版本锁定**：当前针对已验证的 DSH `0.4.0-rc.1` 核心 bundle（逐一校验 4 个原始 bundle 的 SHA-256 与文件大小）；支持范围为 DSH 0.4.0-rc.1 及之后版本（本版本与后续更新版本）。后续 DSH 版本若核心 bundle 哈希变化，状态显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
+- **版本锁定**：当前针对已验证的 DSH `0.4.1-alpha.1` 核心 bundle（逐一校验 4 个原始 bundle 的 SHA-256 与文件大小）；支持范围为 DSH 0.4.1-alpha.1 及之后版本（本版本与后续更新版本）。后续 DSH 版本若核心 bundle 哈希变化，状态显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
 - **自动备份**：写入前把原 `app.asar` 完整复制到 `~/.dsh/dsh-mt-perf-win11/core-backups/app.asar.<UTC时间>.bak`，校验 SHA-256 与大小后才继续；备份路径与前后哈希记录在 `~/.dsh/dsh-mt-perf-win11/core-patch.json`。
 - **只追加 + 全量自检**：新 bundle 追加到数据区末尾，未修改条目的 offset/内容不变；暂存文件写完后重新解析头部，逐个校验 4 个目标条目的 SHA-256/大小/内容，比对除目标外的文件树完全一致，并对整个暂存 asar 计算 SHA-256；全部通过才覆盖 live `app.asar`。
 - **失败回滚**：写入或写入后校验失败时会尝试用备份覆盖恢复原 `app.asar`；备份失败/空间不足/版本未知都会在写入前中止。
@@ -40,9 +45,10 @@
 
 ### 核心补丁验证摘要（本地开发时实测）
 
-- 原始 `app.asar`（DSH 0.4.0-rc.1，`70b1a199…`）→ 注入后条目 SHA-256 全部等于打包资源（sessionctrl `0027b292…`、chat `947eca73…`、conversation `8aff6736…`、renderer `dc4d4f5a…`），4 个提取 bundle 均通过 `node --check`。
+- 0.4.1-alpha.1 原始 `app.asar`（249,515,076 B，`8bd39130…`）副本注入后整体 `b92fe274…`（251,026,282 B），4 个目标条目 SHA-256 等于打包资源（sessionctrl `54f62659…`、chat `2403e42f…`、conversation `5c1bdab4…`、renderer `c85a9bd1…`）；`restore()` 后恢复 `8bd39130…`。
+- 0.4.0-rc.1 历史基线：原始 `app.asar`（`70b1a199…`）→ 注入后条目 SHA-256 全部等于当时打包资源（sessionctrl `0027b292…`、chat `947eca73…`、conversation `8aff6736…`、renderer `dc4d4f5a…`）。
 - 在一个 227 轮、42,397 事件的大型历史会话中点击「加载并跳转到第 1 轮」：旧版 6.4 秒后主线程停止响应 >30 秒只能强退；注入后 **4.54 秒到达第 1 轮**，跳转期间最长任务 **127ms**、无 stall、稳定后 DOM 3,945 节点；随后向前跳转到多个已加载/未加载轮次均可落到目标局部窗口。
-- 以上为本地 DSH 0.4.0-rc.1 实测；当前核心补丁针对已验证的 DSH 0.4.0-rc.1 核心 bundle，后续 DSH 版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
+- 以上历史数据为本地 DSH 0.4.0-rc.1 实测；当前核心补丁针对已验证的 DSH 0.4.1-alpha.1 核心 bundle，后续 DSH 版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
 
 ## 1.0.5 已有能力（保留）
 
@@ -64,12 +70,12 @@
 ## 验证
 
 - `node scripts/check.mjs`：全部 JS/MJS 文件语法检查通过（含 vendor `lib/vendor/asar/pickle.js`、`integrity.js` 与 `lib/core-patch.js`）。
-- `node --test test/`：**53 项通过、0 失败、0 跳过**（1.0.5 为 49 项，本版新增 `test/core-patch.test.mjs` 4 项：内置补丁资源 SHA/大小校验、缺失/损坏 asar 时状态与拒绝写入、无备份时 restore 拒绝）。
-- 核心补丁注入器在原始 `app.asar` 副本上的集成验证（开发机）：状态 `not_injected` → `apply()` 约 2.2 秒 → 状态 `injected`，4 个目标条目哈希与打包资源一致、`node --check` 全部通过；第二次 `apply()` 返回 `alreadyInjected:true` 不重复写入；`restore()` 后 asar SHA-256 恢复为原始 `70b1a199…`。
+- `node --test test/`：**78 项通过、0 失败、0 跳过**（含 `core-patch`、`history-gate`、`conversation-settle`、`session-jump-live` 等核心补丁与渲染回归）。
+- 核心补丁注入器在 0.4.1-alpha.1 原始 `app.asar` 副本上的集成验证（开发机）：状态 `not_injected/stock×4` → `apply()` 成功 → 状态 `injected`，4 个目标条目字节与打包资源一致、`node --check` 全部通过；`restore()` 后 asar SHA-256 恢复为原始 `8bd39130…`。
 
 ## 升级与回滚
 
-- 升级：安装 `dsh-mt-perf-win11@1.0.6` 并重新加载插件（无需立即重启）；在设置页点击「核心补丁注入」，成功后完全退出并重启 DSH。
+- 升级：安装 `dsh-mt-perf-win11@1.0.7` 并重新加载插件（无需立即重启）；在设置页点击「核心补丁注入」，成功后完全退出并重启 DSH。
 - 回滚核心补丁：完全退出 DSH，将从 `~/.dsh/dsh-mt-perf-win11/core-backups/` 记录的备份文件覆盖回 `resources/app.asar` 后再启动。
 - 回滚插件：在设置页关闭对应开关，或停用/移除本插件；停用后恢复所有被包装的 DSH 方法。
-- 兼容：支持范围为 **DSH 0.4.0-rc.1 及之后版本（本版本与后续更新版本）**，`engines.dsh` 为 `>=0.4.0-rc.1`；核心补丁当前针对已验证的 DSH `0.4.0-rc.1` 核心 bundle，后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装。
+- 兼容：支持范围为 **DSH 0.4.1-alpha.1 及之后版本（本版本与后续更新版本）**，`engines.dsh` 为 `>=0.4.1-alpha.1`；核心补丁当前针对已验证的 DSH `0.4.1-alpha.1` 核心 bundle，后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装。

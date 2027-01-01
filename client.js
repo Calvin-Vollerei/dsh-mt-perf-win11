@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.6';
+    var VERSION = '1.0.7';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
       warmupTriggered: '已触发预热',
       refresh: '刷新',
       coreOptions: 'DSH 核心加速补丁',
-      coreDesc: '将「加载并跳转到第 N 轮」窗口化提交、历史 Markdown 视口脱水合、折叠组懒挂载与动效合批注入 DSH 内置 app.asar，大幅缓解大会话翻到早期轮次时的高负载。仅当你点击「核心补丁注入」按钮后才会备份并修改 DSH 的 resources/app.asar；注入前自动备份原包，写入或校验失败时会尝试从备份恢复；注入后需完全退出并重启 DSH 生效。当前核心补丁针对已验证的 DSH 0.4.0-rc.1 核心 bundle，后续版本哈希变化时会显示「不兼容」并拒绝写入，不损坏安装。',
+      coreDesc: '将「加载并跳转到第 N 轮」窗口化提交、历史 Markdown 视口脱水合、折叠组懒挂载与动效合批注入 DSH 内置 app.asar，大幅缓解大会话翻到早期轮次时的高负载。仅当你点击「核心补丁注入」按钮后才会备份并修改 DSH 的 resources/app.asar；注入前自动备份原包，写入或校验失败时会尝试从备份恢复；注入后需完全退出并重启 DSH 生效。当前核心补丁针对已验证的 DSH 0.4.1-alpha.1 核心 bundle，后续版本哈希变化时会显示「不兼容」并拒绝写入，不损坏安装。',
       coreStateLabel: '注入状态',
       coreState_injected: '已注入（若尚未重启 DSH，请完全退出并重启后生效）',
       coreState_not_injected: '未注入（原始 DSH）',
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       coreAlready: '核心补丁已经注入，无需重复操作。',
       coreInjectFailed: '注入失败：{error}',
       coreBackup: '备份：{path}',
-      coreUnsupported: '当前 DSH 核心 bundle 与已验证的 0.4.0-rc.1 不一致，或被其他补丁修改；核心补丁当前覆盖 0.4.0-rc.1，后续版本哈希变化也会按未适配拒绝写入以免损坏安装。',
+      coreUnsupported: '当前 DSH 核心 bundle 与已验证的 0.4.1-alpha.1 不一致，或被其他补丁修改；核心补丁当前覆盖 0.4.1-alpha.1，后续版本哈希变化也会按未适配拒绝写入以免损坏安装。',
       coreSize: 'app.asar {size} MB · 注入耗时取决于磁盘性能',
       clientOptions: '渲染端优化（当前页面）',
       pauseRafToggle: '窗口隐藏时暂停 requestAnimationFrame 回调',
@@ -137,7 +137,7 @@ window.__ModuleLoader__.load({
       coreAlready: 'Core patch is already injected.',
       coreInjectFailed: 'Injection failed: {error}',
       coreBackup: 'Backup: {path}',
-      coreUnsupported: 'Core bundles do not match the validated DSH 0.4.0-rc.1 baseline or were modified by another patch; the core patch currently covers 0.4.0-rc.1, and later versions with changed hashes are also refused as unsupported to avoid damaging the installation.',
+      coreUnsupported: 'Core bundles do not match the validated DSH 0.4.1-alpha.1 baseline or were modified by another patch; the core patch currently covers 0.4.1-alpha.1, and later versions with changed hashes are also refused as unsupported to avoid damaging the installation.',
       coreSize: 'app.asar {size} MB · injection time depends on disk performance',
       clientOptions: 'Renderer optimisation (this page)',
       pauseRafToggle: 'Defer requestAnimationFrame callbacks while window is hidden',

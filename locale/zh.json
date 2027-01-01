@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "多线程性能优化",
-    "description": "DeepSeek Harness 性能优化插件（支持 DSH 0.4.0-rc.1 及之后版本，本版本与后续更新版本）：把 sessionQuery.readEvent 从整会话 structuredClone 改为仅克隆目标事件窗口；按可用 CPU 拓扑创建后台 worker 线程池并行预热大会话日志；按交互压力调度流式更新，积压帧按帧对齐有界切片排空；常规优化不改 app.asar，设置页「核心补丁注入」按钮仅在用户主动点击后备份并修改 DSH resources/app.asar（窗口化历史跳转、历史 Markdown 脱水合、懒挂载、流式合批），注入后需完全退出并重启 DSH；核心补丁当前针对已验证的 DSH 0.4.0-rc.1 核心 bundle，后续版本哈希变化时显示不兼容并拒绝写入；并隔离轻量诊断与重型深探针。",
-    "detail": "docs/release-notes-1.0.6.md"
+    "description": "DeepSeek Harness 性能优化插件 v1.0.7（支持 DSH 0.4.1-alpha.1 及之后版本，本版本与后续更新版本）：把 sessionQuery.readEvent 从整会话 structuredClone 改为仅克隆目标事件窗口；按可用 CPU 拓扑创建后台 worker 线程池并行预热大会话日志；按交互压力调度流式更新，积压帧按帧对齐有界切片排空；常规优化不改 app.asar，设置页「核心补丁注入」按钮仅在用户主动点击后备份并修改 DSH resources/app.asar（窗口化历史跳转、历史 Markdown 脱水合、懒挂载、流式合批），注入后需完全退出并重启 DSH；核心补丁当前针对已验证的 DSH 0.4.1-alpha.1 核心 bundle，后续版本哈希变化时显示不兼容并拒绝写入；并隔离轻量诊断与重型深探针。",
+    "detail": "docs/release-notes-1.0.7.md"
   }
 }

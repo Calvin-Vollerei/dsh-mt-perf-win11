@@ -2,9 +2,9 @@
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.6`）。
+面向 **DeepSeek Harness（DSH）** 的 Host + Client 双端性能插件（`1.0.7`）。
 
-本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。常规 Host / Client 优化通过 DSH 的插件、服务和客户端扩展点接入，不改 `app.asar`；**1.0.6 起设置页另提供「核心补丁注入」按钮，只有用户主动点击该按钮后才会备份并修改 DSH 的 `resources/app.asar`**，以启用窗口化历史跳转等核心加速，注入后需**完全退出并重启 DSH**（详见 1.5）。
+本插件只优化 DSH 自身的运行路径：减少大历史会话读取事件的重复拷贝、把后台预热移出主线程、按交互压力平滑流式更新节奏并把大积压切片到多帧排空、在页面隐藏时暂停无效的渲染调度。常规 Host / Client 优化通过 DSH 的插件、服务和客户端扩展点接入，不改 `app.asar`；**1.0.6 起设置页另提供「核心补丁注入」按钮，只有用户主动点击该按钮后才会备份并修改 DSH 的 `resources/app.asar`**，以启用窗口化历史跳转等核心加速，注入后需**完全退出并重启 DSH**。**1.0.7 将核心补丁基线更新为 DSH 0.4.1-alpha.1**（详见 1.5）。
 
 ## 1. 优化内容
 
@@ -53,11 +53,11 @@ DSH 的 `ctx.sessionQuery.readEvent` 只需要目标事件及有限上下文，�
 - **自 1.0.2 起的修复（1.0.5 沿用）**：移除了会改变长列表离屏布局的实验性 `content-visibility:auto` 方案及其预取观察器。该实验可能让离屏行测量为 0 高度并在滚动时触发布局抖动，升级后即使旧配置里仍保存 `lazyList:true` 也会被强制关闭；
 - 渲染端只做与 DSH 页面生命周期相关的调度与清理，卸载或关闭开关时恢复原始函数。
 
-### 1.5 核心加速补丁注入（1.0.6，设置页按钮，可选）
+### 1.5 核心加速补丁注入（1.0.7 基线：DSH 0.4.1-alpha.1，设置页按钮，可选）
 
-DSH 内置客户端中少量核心路径无法只靠插件 API 优化。1.0.6 在「设置 → 多线程性能 → DSH 核心加速补丁」卡片中只提供**一个「核心补丁注入」按钮**；用户点击后自动完成下列操作：
+DSH 内置客户端中少量核心路径无法只靠插件 API 优化。在「设置 → 多线程性能 → DSH 核心加速补丁」卡片中只提供**一个「核心补丁注入」按钮**；用户点击后自动完成下列操作（1.0.6 引入，1.0.7 适配 DSH 0.4.1-alpha.1 核心 bundle）：
 
-1. 读取 `resources/app.asar` 头信息，逐一校验 4 个核心 bundle 的 SHA-256 与大小是否等于已验证的 DSH `0.4.0-rc.1` 原始版本（`session-controller`、`chat`、`conversation`、`renderer`）；任何一项未知即判定「不兼容」并**拒绝注入**，不写入任何字节。当前核心补丁针对已验证的 DSH `0.4.0-rc.1` 核心 bundle；后续 DSH 版本若核心 bundle 哈希变化，会显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
+1. 读取 `resources/app.asar` 头信息，逐一校验 4 个核心 bundle 的 SHA-256 与大小是否等于已验证的 DSH `0.4.1-alpha.1` 原始版本（`session-controller`、`chat`、`conversation`、`renderer`）；任何一项未知即判定「不兼容」并**拒绝注入**，不写入任何字节。当前核心补丁针对已验证的 DSH `0.4.1-alpha.1` 核心 bundle；后续 DSH 版本若核心 bundle 哈希变化，会显示「不兼容」并拒绝写入，不损坏安装（未宣称已对所有未来版本实测注入成功）。
 2. 把打包在插件 `lib/core-bundles/` 内的 4 个已编译补丁 bundle 追加到 asar 数据区末尾（只追加、不改旧条目），写暂存文件；随后重新解析暂存 asar，逐条校验目标 SHA-256/大小/内容、除目标外文件树完全一致、整个暂存文件 SHA-256 一致。
 3. 将原 `app.asar` 完整备份到 `~/.dsh/dsh-mt-perf-win11/core-backups/app.asar.<UTC时间>.bak` 并校验哈希。
 4. 原地覆盖写入 live `app.asar`（Electron 占用时无法 rename），写后再次校验整个文件 SHA-256；写入或校验失败时会尝试从备份恢复原包。记录写入 `~/.dsh/dsh-mt-perf-win11/core-patch.json`（前后哈希、备份路径、修补条目）。
@@ -99,9 +99,9 @@ Host 路由：
 
 ## 2. 安装与兼容
 
-- 支持范围：**DSH 0.4.0-rc.1 及之后版本（本版本与后续更新版本）**；`package.json` 的 `engines.dsh` 为 `>=0.4.0-rc.1`。
+- 支持范围：**DSH 0.4.1-alpha.1 及之后版本（本版本与后续更新版本）**；`package.json` 的 `engines.dsh` 为 `>=0.4.1-alpha.1`。
 - 在 DSH 的插件入口安装并启用本包，或使用 `plugin_manager` 将该包加入 profile 的依赖与 `dsh.profile.bundles`，然后重新组合插件即可；重新加载插件不需要重启 DSH。
-- 常规 Host / Client 优化不改 `app.asar`；只有用户主动点击设置页「核心补丁注入」按钮后才会备份并修改 DSH 的 `resources/app.asar`，注入后需完全退出并重启 DSH。核心补丁当前针对已验证的 DSH 0.4.0-rc.1 核心 bundle；后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装。不依赖任何其他插件。
+- 常规 Host / Client 优化不改 `app.asar`；只有用户主动点击设置页「核心补丁注入」按钮后才会备份并修改 DSH 的 `resources/app.asar`，注入后需完全退出并重启 DSH。核心补丁当前针对已验证的 DSH 0.4.1-alpha.1 核心 bundle；后续版本核心 bundle 哈希变化时显示「不兼容」并拒绝写入，不损坏安装。不依赖任何其他插件。
 
 ## 3. 配置项
 
@@ -129,11 +129,11 @@ Host 路由：
 
 ```text
 node scripts/check.mjs     # 全部 JS/MJS 语法检查
-node --test test/          # 53 项单元测试
+node --test test/          # 78 项单元测试
 node test/bench-fast-read.mjs   # 合成基准
 ```
 
-单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈、页面隐藏/卸载恢复、大积压分帧切片排空、切片期间硬上限与 barrier、空闲即停监视 rAF、DOM 体积采样节流、streamId 严格解析、中文/表情 UTF-8 字节计量与切片期间 FIFO，以及核心补丁资源完整性、缺失/损坏 asar 的安全拒绝与无备份 restore 拒绝。
+单元测试覆盖：窗口化读取结果与原始实现一致、缺失事件错误码、实时快照追加与失效、拓扑推导、worker 池并行与错误处理、日志扫描与预热、自适应调度压力策略、逻辑流 barrier、无丢帧保序、队列上限、LoAF 反馈、页面隐藏/卸载恢复、大积压分帧切片排空、切片期间硬上限与 barrier、空闲即停监视 rAF、DOM 体积采样节流、streamId 严格解析、中文/表情 UTF-8 字节计量与切片期间 FIFO、核心补丁资源完整性/缺失损坏 asar 的安全拒绝与无备份 restore 拒绝、HistoryMarkdownGate 首帧水合、settle-assistant rAF/80ms 兜底与 0.4.1 live 跳转保留 live tail 回归。
 
 ## 5. 边界与回滚
 

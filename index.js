@@ -36,7 +36,7 @@ import { createCorePatcher } from './lib/core-patch.js';
 
 export const name = 'dsh-mt-perf-win11';
 export const inject = ['sessionQuery', 'sessions'];
-const VERSION = '1.0.6';
+const VERSION = '1.0.7';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
 const CORE_INTENT_HEADER = 'x-dsh-mt-perf-core-intent';
