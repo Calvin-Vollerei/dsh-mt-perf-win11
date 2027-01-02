@@ -36,7 +36,7 @@ import { createCorePatcher } from './lib/core-patch.js';
 
 export const name = 'dsh-mt-perf-win11';
 export const inject = ['sessionQuery', 'sessions'];
-const VERSION = '1.0.7';
+const VERSION = '1.0.8';
 const INSTALLED = Symbol.for('dsh-mt-perf-win11/installed');
 const API_KEY = Symbol.for('dsh-mt-perf-win11.api');
 const CORE_INTENT_HEADER = 'x-dsh-mt-perf-core-intent';
@@ -98,6 +98,7 @@ let routesRegistered = 0;
 // One-shot ticket handed only to the same-origin settings page via GET status.
 // apply/restore are not exposed on the public plugin API and require this header.
 let coreIntentToken = randomBytes(24).toString('hex');
+let uiBusyUntil = 0;
 
   const desiredWorkers = () => backgroundWorkerCount(state.topology, settings.maxBackgroundWorkers, settings.workers);
 
@@ -129,6 +130,10 @@ let coreIntentToken = randomBytes(24).toString('hex');
     logger,
     onUpdate: () => scheduleFlush(120),
     root: join(os.homedir(), '.dsh', 'sessions'),
+    waitForUiIdle: async () => {
+      const remaining = uiBusyUntil - Date.now();
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(remaining, 2000)));
+    },
   });
 
   // ---------------------------------------------------------------------------
@@ -294,6 +299,7 @@ let coreIntentToken = randomBytes(24).toString('hex');
       },
       workerPool: p ? p.stats : null,
       warmup: warmup.status(),
+      uiBusyUntil,
       corePatch: corePatcher.status(),
       routesRegistered,
       clientReport: state.clientReport,
@@ -352,6 +358,7 @@ let coreIntentToken = randomBytes(24).toString('hex');
       scheduleFlush(100);
       return { ok, phase: warmup.status().phase };
     },
+    warmSession: (sessionId) => warmup.warmSession(sessionId),
     corePatchStatus: () => corePatcher.status(true),
     flush: () => flushStatus(),
     describeTopology: () => describeTopology(state.topology),
@@ -398,6 +405,31 @@ let coreIntentToken = randomBytes(24).toString('hex');
         return Response.json({ ok: true, value: snapshotStatus() }, {
           headers: { 'cache-control': 'no-store' },
         });
+      };
+
+      const warmSessionHandler = async (request) => {
+        let body = null;
+        try {
+          const text = typeof request?.text === 'function' ? await request.text() : '';
+          body = text ? JSON.parse(text) : {};
+        } catch {
+          return Response.json({ ok: false, error: 'invalid JSON body' }, { status: 400 });
+        }
+        const sessionId = body && typeof body.sessionId === 'string' ? body.sessionId : '';
+        const result = await warmup.warmSession(sessionId);
+        scheduleFlush(100);
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } });
+      };
+
+      const uiActivityHandler = async (request) => {
+        let body = null;
+        try {
+          const text = typeof request?.text === 'function' ? await request.text() : '';
+          body = text ? JSON.parse(text) : {};
+        } catch { body = {}; }
+        const until = Number(body && body.until);
+        uiBusyUntil = Math.max(uiBusyUntil, Number.isFinite(until) ? until : Date.now() + 700);
+        return Response.json({ ok: true, uiBusyUntil }, { headers: { 'cache-control': 'no-store' } });
       };
 
       // Renderer diagnostics uploaded by client.js (bounded DOM/perf summary only).
@@ -516,6 +548,8 @@ let coreIntentToken = randomBytes(24).toString('hex');
       const routes = [
         ['/api/dsh-mt-perf/status', statusHandler],
         ['/api/dsh-mt-perf/config', configHandler],
+        ['/api/dsh-mt-perf/warm-session', warmSessionHandler, ['POST']],
+        ['/api/dsh-mt-perf/ui-activity', uiActivityHandler, ['POST']],
         ['/api/dsh-mt-perf/client-report', clientReportHandler],
         ['/api/dsh-mt-perf/core-patch/status', coreStatusHandler, ['GET']],
         ['/api/dsh-mt-perf/core-patch/apply', coreApplyHandler, ['POST']],

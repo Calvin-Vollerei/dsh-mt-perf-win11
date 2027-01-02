@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
 
     var NS = 'dsh-mt-perf-win11';
-    var VERSION = '1.0.7';
+    var VERSION = '1.0.8';
     var CLIENT_STORE = 'dsh-mt-perf-win11:client';
     var CV_CLASS = 'dsh-mtp-cv';
     var CV_VAR = '--dsh-mtp-cis';
@@ -50,6 +50,8 @@ window.__ModuleLoader__.load({
       warmupProgress: '文件 {done}/{total} · {mb} MB',
       warmupEligible: '候选中/已扫描会话',
       warmupLast: '上次耗时',
+      warmupDynamic: '动态预热',
+      warmupDynamicProgress: '{session} · {phase} · {mb} MB',
       hostOptions: 'Host 侧开关',
       fastReadToggle: 'readEvent 窗口化（消除整会话 structuredClone 冻结）',
       workersToggle: '启用拓扑感知后台 worker 池',
@@ -116,6 +118,8 @@ window.__ModuleLoader__.load({
       warmupProgress: 'files {done}/{total} · {mb} MB',
       warmupEligible: 'eligible / scanned sessions',
       warmupLast: 'Last run',
+      warmupDynamic: 'Dynamic warmup',
+      warmupDynamicProgress: '{session} · {phase} · {mb} MB',
       hostOptions: 'Host switches',
       fastReadToggle: 'Windowed readEvent (removes whole-session structuredClone freeze)',
       workersToggle: 'Enable topology-aware background worker pool',
@@ -1174,6 +1178,7 @@ window.__ModuleLoader__.load({
       adaptive: null,
       adaptiveLastStats: null,
       adaptiveError: null,
+      dynamicWarmup: null,
       applied: false
     };
     var RAF_BASE = 0x40000000;
@@ -2944,6 +2949,7 @@ window.__ModuleLoader__.load({
 
     function disposeFeatures() {
       if (window.__dshMtpWin11Gen !== GEN) return;
+      removeDynamicWarmup();
       stopAdaptive();
       stopDiagnostics();
       if (feat.scanTimer) { clearTimeout(feat.scanTimer); feat.scanTimer = null; }
@@ -2968,6 +2974,7 @@ window.__ModuleLoader__.load({
       // 1.0.2: the experimental long-list content-visibility path is permanently off.
       clearLists();
       applyAdaptiveFeature();
+      installDynamicWarmup();
     }
 
     function stopAdaptive() {
@@ -2980,6 +2987,82 @@ window.__ModuleLoader__.load({
       } catch (e) {
         feat.adaptiveError = String(e && e.message ? e.message : e);
       }
+    }
+
+    function installDynamicWarmup() {
+      if (feat.dynamicWarmup) return;
+      var doc = getDocument();
+      var win = getWindow();
+      if (!doc || !win) return;
+      var state = { listeners: [], lastActivityAt: 0, lastWarmId: '', lastWarmAt: 0 };
+      function postUiActivity() {
+        var now = Date.now();
+        if (now - state.lastActivityAt < 400) return;
+        state.lastActivityAt = now;
+        try {
+          fetch('/api/dsh-mt-perf/ui-activity', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ until: now + 700 }),
+            keepalive: true
+          }).catch(function () {});
+        } catch (e) { void e; }
+      }
+      function warmSessionId(id) {
+        if (!id) return;
+        var now = Date.now();
+        if (state.lastWarmId === id && now - state.lastWarmAt < 400) return;
+        state.lastWarmId = id;
+        state.lastWarmAt = now;
+        try {
+          fetch('/api/dsh-mt-perf/warm-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: id }),
+            keepalive: true
+          }).catch(function () {});
+        } catch (e) { void e; }
+      }
+      function rowSessionId(target) {
+        var row = target && target.closest ? target.closest('[data-row-key^="session:"]') : null;
+        if (!row) return '';
+        var key = row.getAttribute('data-row-key') || '';
+        return key.slice('session:'.length);
+      }
+      function onPointerDown(ev) {
+        postUiActivity();
+        var id = rowSessionId(ev.target);
+        if (id) warmSessionId(id);
+      }
+      function onClick(ev) {
+        postUiActivity();
+        var id = rowSessionId(ev.target);
+        if (id) warmSessionId(id);
+      }
+      function onActivity() { postUiActivity(); }
+      function add(target, type, fn) {
+        if (!target || typeof target.addEventListener !== 'function') return;
+        var options = { capture: true, passive: true };
+        target.addEventListener(type, fn, options);
+        state.listeners.push({ target: target, type: type, fn: fn, options: options });
+      }
+      add(doc, 'pointerdown', onPointerDown);
+      add(doc, 'click', onClick);
+      add(win, 'keydown', onActivity);
+      add(win, 'wheel', onActivity);
+      add(win, 'touchstart', onActivity);
+      feat.dynamicWarmup = state;
+    }
+
+    function removeDynamicWarmup() {
+      var state = feat.dynamicWarmup;
+      if (!state) return;
+      for (var i = 0; i < state.listeners.length; i += 1) {
+        var l = state.listeners[i];
+        try { l.target.removeEventListener(l.type, l.fn, l.options); } catch (e) { void e; }
+      }
+      state.listeners = [];
+      feat.dynamicWarmup = null;
     }
 
     function applyAdaptiveFeature() {
@@ -3179,6 +3262,7 @@ window.__ModuleLoader__.load({
             h('div', { style: row }, h('span', { style: k }, t('workerQueue')), h('span', { style: v }, String(wp.queued || 0) + ' / ' + String(wp.maxMs || 0) + ' ms')),
             h('div', { style: row }, h('span', { style: k }, t('warmup')), h('span', { style: v }, phaseText(t, wu.phase || 'idle'))),
             h('div', { style: row }, h('span', { style: k }, 'files'), h('span', { style: v }, interpolate(t('warmupProgress'), { done: wu.filesDone || 0, total: wu.filesSelected || 0, mb: fmtMb(wu.warmedBytes || 0) }))),
+            h('div', { style: row }, h('span', { style: k }, t('warmupDynamic')), h('span', { style: v }, wu.dynamic && wu.dynamic.sessionId ? interpolate(t('warmupDynamicProgress'), { session: String(wu.dynamic.sessionId).slice(0, 8), phase: String(wu.dynamic.phase || 'idle'), mb: fmtMb(wu.dynamic.bytes || 0) }) : '—')),
             h('div', { style: row }, h('span', { style: k }, t('warmupLast')), h('span', { style: v }, fmtMs(wu.lastMs || 0) + (wu.error ? ' · ' + wu.error : '')))),
 
           h('div', { style: card },
